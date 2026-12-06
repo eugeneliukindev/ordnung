@@ -1,0 +1,110 @@
+name: Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+  workflow_call:  # the release runs every check before it publishes
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: '3.15'  # of the jobs that run once: the newest Python ordnung supports
+
+jobs:
+  checks:
+    # what runs once: the linters, the type checkers, the lock and its vulnerabilities, the tests with their coverage
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Lint, recipe: lint}
+          - {name: Types, recipe: types}
+          - {name: Dependencies, recipe: deps}
+          - {name: Tests and coverage, recipe: test}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: just "$RECIPE"
+        env:
+          RECIPE: ${{ matrix.recipe }}
+
+  sessions:
+    name: Sessions of nox
+    runs-on: ubuntu-24.04
+    outputs:
+      sessions: ${{ steps.list.outputs.sessions }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          sync: --only-group test
+      - name: List the sessions
+        id: list
+        run: echo "sessions=$(uv run --no-sync nox --list --json | jq -c 'map({session, python})')" >> "$GITHUB_OUTPUT"
+
+  nox:
+    name: ${{ matrix.session }}
+    needs: sessions
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.sessions.outputs.sessions) }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ matrix.python }}
+          sync: --only-group test  # nox alone: the session installs the project itself
+      - run: just nox "$SESSION"
+        env:
+          SESSION: ${{ matrix.session }}  # through the environment: it is the output of another job
+
+  platforms:
+    # ordnung reads and writes the files of a project: its paths and line endings differ on macOS and Windows
+    name: tests-3.15 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          sync: --only-group test
+      # nox itself, not just nox: on Windows the bash just found lost the argument, and every session ran
+      - run: uv run --no-sync nox --session tests-3.15
+
+  check:
+    # the one check a branch protection asks for: every job above passed
+    name: All checks passed
+    if: always()
+    needs: [checks, sessions, nox, platforms]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: re-actors/alls-green@v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}

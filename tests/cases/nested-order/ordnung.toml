@@ -1,0 +1,11 @@
+[class]
+group-order = [
+    "docstring",
+    "field",
+    { group = "dunder-method", group-order = ["lifecycle", "representation", "*"] },
+    { group = "method", group-order = ["classmethod", "property", "checks", "name:b_method", "*"], sort = "name" },
+    "*",
+]
+
+[class.groups]
+checks = { kind = ["method"], name = ["check_*"] }

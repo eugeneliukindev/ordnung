@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="ordnung">
+  <!-- The badge on no background, for light and dark pages: the lines of a class, sorted into groups by color, and an arrow that lifts one into its place. -->
+  <defs>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#ffd84d" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ffd84d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <circle cx="128" cy="128" r="118" fill="#1d3f7a"/>
+  <circle cx="124" cy="132" r="76" fill="url(#glow)"/>
+
+  <rect x="52" y="58" width="72" height="16" rx="8" fill="#ffffff"/>
+
+  <g fill="#ffd84d">
+    <rect x="76" y="88" width="92" height="16" rx="8"/>
+    <rect x="76" y="112" width="70" height="16" rx="8"/>
+  </g>
+  <g fill="#5aa2ff">
+    <rect x="76" y="142" width="104" height="16" rx="8"/>
+    <rect x="76" y="166" width="80" height="16" rx="8"/>
+  </g>
+  <rect x="76" y="196" width="54" height="16" rx="8" fill="#9cc6ff"/>
+
+  <path d="M196 200 C224 178 224 138 192 120" fill="none" stroke="#ffd84d" stroke-width="9" stroke-linecap="round"/>
+  <path d="M178 116 L196 110 L194 130 Z" fill="#ffd84d"/>
+
+  <g fill="#ffd84d">
+    <path d="M188 58 l2.5 7.5 7.5 2.5 -7.5 2.5 -2.5 7.5 -2.5 -7.5 -7.5 -2.5 7.5 -2.5z"/>
+    <path d="M160 40 l1.5 4.5 4.5 1.5 -4.5 1.5 -1.5 4.5 -1.5 -4.5 -4.5 -1.5 4.5 -1.5z"/>
+  </g>
+</svg>

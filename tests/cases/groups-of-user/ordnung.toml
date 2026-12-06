@@ -1,0 +1,23 @@
+[class]
+group-order = [
+    "bases",
+    "managers",
+    "name:setup_method",
+    "fixtures",
+    "tests",
+    "private-properties",
+    "handlers",
+    "sync-handlers",
+    "untyped",
+    "*",
+]
+
+[class.groups]
+fixtures = { decorator = ["pytest.fixture"] }
+tests = { kind = ["method"], name = ["test_*"], sort = "name" }
+handlers = { name = ["on_*"], async = true }
+sync-handlers = { name = ["on_*"], async = false }
+private-properties = { kind = ["property"], visibility = ["private"] }
+managers = { kind = ["class-variable"], value = ["*Manager"] }
+bases = { kind = ["nested-class"], base = ["*Base"] }
+untyped = { annotation = ["typing.Any"] }

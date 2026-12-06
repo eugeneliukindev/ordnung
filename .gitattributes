@@ -1,0 +1,4 @@
+* text=auto eol=lf
+
+# made by uv, so a pull request folds it
+uv.lock linguist-generated=true

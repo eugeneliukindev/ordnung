@@ -1,0 +1,365 @@
+from __future__ import annotations
+
+import json
+import runpy
+import sys
+from typing import TYPE_CHECKING
+
+import pytest
+from click.testing import CliRunner, Result
+
+from ordnung._internal.app import run
+from ordnung._internal.cli import commands
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+OUT_OF_ORDER = "def run():\n    pass\n\n\nLIMIT = 1\n"
+IN_ORDER = "LIMIT = 1\n\n\ndef run():\n    pass\n"
+
+
+HELD = '''"""Doc."""
+
+
+def make_settings():
+    return {}
+
+
+SETTINGS = make_settings()
+print("loaded")
+LIMIT = 1
+
+
+class User:
+    def save(self):
+        pass
+
+    # --- fields ---
+
+    name: str
+'''
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A project with a file out of order and one in order, the working directory."""
+    monkeypatch.chdir(tmp_path)
+
+    (tmp_path / "app.py").write_text(OUT_OF_ORDER)
+    (tmp_path / "clean.py").write_text(IN_ORDER)
+
+    return tmp_path
+
+
+@pytest.mark.usefixtures("project")
+def test_check_reports_member_out_of_order() -> None:
+    result = _run("check")
+
+    assert (result.exit_code, result.stdout) == (
+        1,
+        (
+            "app.py:5:1: ORD001 constant `LIMIT` must come first\n"
+            "     5 | LIMIT = 1\n"
+            "\n"
+            "Found 1 error.\n"
+            "[*] 1 fixable with `ordnung check --fix`.\n"
+        ),
+    )
+
+
+@pytest.mark.usefixtures("project")
+def test_check_passes_files_in_order() -> None:
+    result = _run("check", "clean.py")
+
+    assert (result.exit_code, result.stdout) == (0, "All checks passed!\n")
+
+
+def test_check_fix_reorders_file(project: Path) -> None:
+    result = _run("check", "--fix")
+
+    assert (result.exit_code, (project / "app.py").read_text()) == (0, IN_ORDER)
+
+
+@pytest.mark.usefixtures("project")
+def test_check_fix_exits_non_zero_when_asked() -> None:
+    result = _run("check", "--fix", "--exit-non-zero-on-fix")
+
+    assert result.exit_code == 1
+
+
+def test_check_diff_changes_nothing(project: Path) -> None:
+    result = _run("check", "--diff")
+
+    assert (result.exit_code, (project / "app.py").read_text()) == (1, OUT_OF_ORDER)
+    assert "--- app.py\n+++ app.py\n" in result.stdout
+
+
+def test_format_reorders_files_and_counts_them(project: Path) -> None:
+    result = _run("format")
+
+    assert (result.exit_code, result.stdout) == (0, "1 file reformatted, 1 file left unchanged\n")
+    assert (project / "app.py").read_text() == IN_ORDER
+
+
+def test_format_check_changes_nothing(project: Path) -> None:
+    result = _run("format", "--check")
+
+    assert (result.exit_code, result.stdout) == (
+        1,
+        "Would reformat: app.py\n1 file would be reformatted, 1 file already formatted\n",
+    )
+    assert (project / "app.py").read_text() == OUT_OF_ORDER
+
+
+def test_diff_of_crlf_file_ends_lines_alike(project: Path) -> None:
+    (project / "app.py").write_bytes(OUT_OF_ORDER.replace("\n", "\r\n").encode())
+
+    result = _run("format", "--diff")
+
+    assert "\r" not in result.stdout
+
+
+def test_format_diff_changes_nothing(project: Path) -> None:
+    result = _run("format", "--diff")
+
+    assert (result.exit_code, (project / "app.py").read_text()) == (1, OUT_OF_ORDER)
+    assert result.stdout.endswith("-\n-\n-LIMIT = 1\n")
+
+
+@pytest.mark.parametrize(
+    ("output_format", "expected"),
+    [
+        pytest.param(
+            "concise",
+            (
+                "app.py:5:1: ORD001 constant `LIMIT` must come first\nFound 1 error.\n"
+                "[*] 1 fixable with `ordnung check --fix`.\n"
+            ),
+            id="concise",
+        ),
+        pytest.param(
+            "github",
+            "::error title=ordnung (ORD001),file=app.py,line=5,col=1::constant `LIMIT` must come first\n",
+            id="github",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("project")
+def test_check_prints_format_asked_for(output_format: str, expected: str) -> None:
+    result = _run("check", "--output-format", output_format)
+
+    assert result.stdout == expected
+
+
+@pytest.mark.usefixtures("project")
+def test_check_prints_json() -> None:
+    result = _run("check", "--output-format", "json")
+
+    assert json.loads(result.stdout) == [
+        {"code": "ORD001", "message": "constant `LIMIT` must come first", "filename": "app.py", "line": 5, "column": 1},
+    ]
+
+
+@pytest.mark.usefixtures("project")
+def test_check_counts_violations_by_code() -> None:
+    result = _run("check", "--statistics")
+
+    assert result.stdout == "    1\tORD001\ta member of a module out of order\n"
+
+
+def test_file_that_is_no_python_fails_run_but_not_others(project: Path) -> None:
+    (project / "broken.py").write_text("def broken(:\n")
+
+    result = _run("check")
+
+    assert result.exit_code == 2
+    assert "broken.py:1:1: error:" in result.stderr
+    assert "ORD001" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("arguments", "files"),
+    [
+        pytest.param((), "app.py\nclean.py\nsrc/lib.py\n", id="default-exclude"),
+        pytest.param(("--exclude", "src"), "app.py\nclean.py\n.venv/ignored.py\n", id="exclude-in-place"),
+        pytest.param(("--extend-exclude", "clean.py"), "app.py\nsrc/lib.py\n", id="extend-exclude"),
+        pytest.param((".venv/ignored.py",), ".venv/ignored.py\n", id="named-file-read"),
+        pytest.param(("--force-exclude", ".venv/ignored.py"), "", id="force-exclude"),
+    ],
+)
+def test_show_files_lists_files_read(project: Path, arguments: tuple[str, ...], files: str) -> None:
+    (project / ".venv").mkdir()
+    (project / ".venv" / "ignored.py").write_text(OUT_OF_ORDER)
+    (project / "src").mkdir()
+    (project / "src" / "lib.py").write_text(IN_ORDER)
+
+    result = _run("check", "--show-files", *arguments)
+
+    assert result.stdout == files
+
+
+def test_message_names_member_to_follow(project: Path) -> None:
+    (project / "app.py").write_text("import os\n\n\ndef run():\n    pass\n\n\nLIMIT = 1\n")
+
+    result = _run("check", "app.py", "--output-format", "concise")
+
+    assert result.stdout.splitlines()[0] == "app.py:8:1: ORD001 constant `LIMIT` must come after import `os`"
+
+
+@pytest.mark.usefixtures("project")
+def test_format_lists_files_it_would_read() -> None:
+    result = _run("format", "--show-files")
+
+    assert result.stdout == "app.py\nclean.py\n"
+
+
+def test_message_names_block_with_no_name_by_its_group(project: Path) -> None:
+    source = "from typing import TYPE_CHECKING\n\n\ndef run():\n    pass\n\n\nif TYPE_CHECKING:\n    import os\n"
+    (project / "app.py").write_text(source)
+
+    result = _run("check", "app.py", "--output-format", "concise")
+
+    assert result.stdout.splitlines()[0] == "app.py:8:1: ORD001 the import block must come after import `typing`"
+
+
+@pytest.mark.usefixtures("project")
+def test_check_reads_stdin() -> None:
+    result = _run("check", "--stdin-filename", "piped.py", stdin=OUT_OF_ORDER)
+
+    assert (result.exit_code, result.stdout.splitlines()[0]) == (
+        1,
+        "piped.py:5:1: ORD001 constant `LIMIT` must come first",
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [pytest.param(("check", "--fix"), id="check-fix"), pytest.param(("format",), id="format")],
+)
+@pytest.mark.usefixtures("project")
+def test_fix_of_stdin_writes_code_to_stdout(arguments: tuple[str, ...]) -> None:
+    result = _run(*arguments, "--stdin-filename", "piped.py", stdin=OUT_OF_ORDER)
+
+    assert (result.exit_code, result.stdout) == (0, IN_ORDER)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [pytest.param(("check", "clean.py"), id="check"), pytest.param(("format", "clean.py"), id="format")],
+)
+@pytest.mark.usefixtures("project")
+def test_quiet_prints_nothing_when_all_is_in_order(arguments: tuple[str, ...]) -> None:
+    result = _run(*arguments, "--quiet")
+
+    assert (result.exit_code, result.stdout) == (0, "")
+
+
+@pytest.mark.usefixtures("project")
+def test_verbose_names_each_file_read() -> None:
+    result = _run("format", "--check", "--verbose")
+
+    assert result.stderr == "Reading app.py\nReading clean.py\n"
+
+
+def test_check_fix_and_format_write_same_files(project: Path) -> None:
+    _run("check", "--fix")
+    fixed = (project / "app.py").read_text()
+    (project / "app.py").write_text(OUT_OF_ORDER)
+
+    _run("format")
+
+    assert (project / "app.py").read_text() == fixed
+
+
+@pytest.mark.usefixtures("project")
+def test_missing_path_is_refused() -> None:
+    result = _run("check", "missing.py")
+
+    assert (result.exit_code, "'missing.py' does not exist" in result.stderr) == (2, True)
+
+
+def test_rule_explains_code() -> None:
+    result = _run("rule", "ord002")
+
+    assert result.stdout.startswith("ORD002: a member of a class out of order\n\n")
+
+
+def test_rule_refuses_unknown_code() -> None:
+    result = _run("rule", "X001")
+
+    assert (result.exit_code, "no rule X001; the rules are ORD001, ORD002" in result.stderr) == (2, True)
+
+
+def test_version_names_installed_version() -> None:
+    result = _run("version")
+
+    assert result.stdout.startswith("ordnung 0.")
+
+
+def test_bug_is_reported_with_exit_code_2(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def broken(*_: object) -> object:
+        raise RuntimeError
+
+    monkeypatch.setattr(run, "reorder", broken)
+    monkeypatch.setattr(sys, "argv", ["ordnung", "check", str(project / "app.py")])
+
+    with pytest.raises(SystemExit) as stopped:
+        commands.main()
+
+    assert (stopped.value.code, "this is a bug of ordnung" in capsys.readouterr().err) == (2, True)
+
+
+def test_module_runs_command_line(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys, "argv", ["ordnung", "version"])
+
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_module("ordnung", run_name="__main__")
+
+    assert (stopped.value.code, capsys.readouterr().out.startswith("ordnung 0.")) == (0, True)
+
+
+def test_groups_show_group_of_each_member_and_what_holds_it(project: Path) -> None:
+    (project / "held.py").write_text(HELD)
+
+    result = _run("groups", "held.py")
+
+    assert result.stdout == (
+        "held.py\n"
+        "  module\n"
+        '     1  docstring  """Doc."""\n'
+        "     4  function   make_settings\n"
+        "     8  constant   SETTINGS         kept after function `make_settings` at line 4: it is needed at import\n"
+        '     9  barrier    print("loaded")\n'
+        "    10  constant   LIMIT            kept after the barrier at line 9\n"
+        "    13  class      User             kept after the barrier at line 9\n"
+        "  class User\n"
+        "    14  method     save\n"
+        "    19  field      name             kept below the section comment above line 19\n"
+    )
+
+
+def test_groups_name_order_of_class(project: Path) -> None:
+    (project / "orders.toml").write_text(
+        '[[class.overrides]]\nname = "models"\nmatch = { base = ["*Model"] }\ngroup-order = ["*"]\n'
+    )
+    (project / "model.py").write_text("class User(Model):\n    name: str\n")
+
+    result = _run("groups", "model.py", "--config", "orders.toml")
+
+    assert result.stdout.splitlines()[3] == "  class User (order models)"
+
+
+def test_groups_of_file_that_is_no_python_fails(project: Path) -> None:
+    (project / "broken.py").write_text("def broken(:\n")
+
+    result = _run("groups", "broken.py")
+
+    assert (result.exit_code, "broken.py:1:1: error:" in result.stderr) == (2, True)
+
+
+def _run(*arguments: str, stdin: str | None = None) -> Result:
+    return CliRunner().invoke(commands.commands, arguments, input=stdin)

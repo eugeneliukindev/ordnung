@@ -1,0 +1,9 @@
+# An action is pinned to its exact version, a tag that is not moved, rather than to a commit hash.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": ref-pin
+  # A call to an action or workflow of this repository is ./..., the one form actionlint knows; $/... it refuses.
+  self-repository:
+    disable: true

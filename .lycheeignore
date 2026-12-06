@@ -1,0 +1,3 @@
+# Our own site and files on main: they are there once a pull request is merged and the site deployed
+^https://eugeneliukindev\.github\.io/ordnung/
+^https://raw\.githubusercontent\.com/eugeneliukindev/ordnung/main/

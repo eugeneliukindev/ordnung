@@ -1,0 +1,9 @@
+[class]
+group-order = [
+    "field",
+    "private-field",
+    { group = "property", group-order = ["*", "private-property"] },
+    { group = "method", group-order = ["*", "private-method", "mangled-method"] },
+    "dunder-method",
+    "*",
+]

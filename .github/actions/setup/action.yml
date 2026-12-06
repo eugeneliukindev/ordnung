@@ -1,0 +1,28 @@
+name: Set up
+description: uv with its cache, Python through uv, just, and the dependencies of uv.lock
+
+inputs:
+  python-version:
+    description: the Python to run on, such as 3.14 or 3.14t; uv installs it
+    default: '3.15'
+  sync:
+    description: the arguments of uv sync --locked, the groups a job needs; empty installs nothing
+    default: --all-groups
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.4.0
+      with:
+        version: '0.13.7'
+        python-version: ${{ inputs.python-version }}
+        enable-cache: true
+    - name: Install just
+      shell: bash
+      run: uv tool install rust-just==1.59.0
+    - name: Install the dependencies
+      if: inputs.sync != ''
+      shell: bash
+      run: uv sync --locked $SYNC  # word splitting on purpose: SYNC is a list of arguments
+      env:
+        SYNC: ${{ inputs.sync }}

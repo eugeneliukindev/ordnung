@@ -1,0 +1,323 @@
+[project]
+name = "ordnung"
+version = "0.1.0"
+description = "Puts the members of Python modules and classes in the order you configure: a check and a fix"
+readme = "README.md"
+requires-python = ">=3.12,<3.16"  # each new Python is added once the tests pass on it
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Eugene Liukin", email = "eugeneliukin.dev@gmail.com" }]
+maintainers = [{ name = "Eugene Liukin", email = "eugeneliukin.dev@gmail.com" }]
+keywords = ["formatter", "linter", "order", "sort", "style"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+dependencies = [  # libcst and msgspec: a floor for each Python, the first release with wheels for it
+    "click>=8.2.0,<9",
+    "libcst>=1.6.0,<2; python_version < '3.14'",
+    "libcst>=1.8.4,<2; python_version == '3.14'",
+    "libcst>=1.9.0,<2; python_version >= '3.15'",
+    "msgspec[toml]>=0.19.0,<1; python_version < '3.14'",  # toml: the writer of --show-settings
+    "msgspec[toml]>=0.20.0,<1; python_version == '3.14'",
+    "msgspec[toml]>=0.22.0,<1; python_version >= '3.15'",
+    "pathspec>=1.0.0,<2",
+]
+
+[project.urls]
+Documentation = "https://eugeneliukindev.github.io/ordnung/"
+Homepage = "https://github.com/eugeneliukindev/ordnung"
+Issues = "https://github.com/eugeneliukindev/ordnung/issues"
+Repository = "https://github.com/eugeneliukindev/ordnung"
+
+[project.scripts]
+ordnung = "ordnung._internal.cli.commands:main"
+
+[project.optional-dependencies]
+black = ["black>=25.1.0,<27"]
+ruff = ["ruff>=0.16.0,<1"]  # 0.16: the first with `find_ruff_bin` in its public API
+
+[dependency-groups]
+dev = [
+    "prek>=0.5.11,<0.6",
+    { include-group = "fmt" },
+    { include-group = "lint" },
+    { include-group = "test" },
+    { include-group = "typing" },
+]
+docs = [
+    "lychee-bin>=0.24.2,<0.25",
+    "zensical>=0.1.3,<0.2",
+]
+fmt = [
+    "ruff>=0.17.6,<0.18",
+    "tombi>=1.11.3,<2",
+]
+lint = [
+    "actionlint-py>=1.7.12.25,<2",
+    "deptry>=0.25.1,<0.26",
+    "flake8>=7.5.0,<8",
+    "flake8-pyproject>=1.2.4,<2",
+    "import-linter>=2.5.2,<2.6",
+    "pydoclint>=0.12.0,<0.13",
+    "rumdl>=0.3.6,<0.4",
+    "slotscheck>=0.21.0,<0.22",
+    "typos>=1.52.2,<2",
+    "wemake-python-styleguide>=1.9.0,<2",
+    "zizmor>=1.33.1,<2",
+]
+test = [
+    "black>=25.1.0,<27",  # the formatter = "black" of the tests
+    "covdefaults>=2.3.0,<3",
+    "flake8-class-attributes-order>=0.3.0,<0.4",  # the presets keep to the linters they name
+    "nox==2026.10.20",
+    "pytest>=9.1.1,<9.2",
+    "pytest-cov>=7.1.0,<8",
+    "pytest-deadfixtures>=4.0.0,<5",
+    "pytest-github-actions-annotate-failures>=0.4.2,<0.5",  # a failure on its line of the pull request
+    "pytest-pretty>=1.3.0,<2",  # a table of the failures at the end of a run
+    "pytest-randomly>=5.1.0,<6",
+    "pytest-timeout>=2.4.0,<3",
+    "strict-no-cover>=0.1.1,<0.2",
+]
+typing = [
+    "mypy>=2.4.1,<3",
+    "pyrefly>=1.5.0,<2.0.0",
+    "pyright>=1.1.414,<2",
+    "ty>=1.2.0,<2",
+]
+
+[build-system]
+requires = ["uv-build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.coverage.run]
+source = ["ordnung"]
+data_file = "coverage/.coverage"
+plugins = ["covdefaults"]
+
+[tool.coverage.html]
+directory = "coverage/html"
+title = "ordnung coverage"
+
+[tool.coverage.xml]
+output = "coverage/coverage.xml"
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["black", "ruff"]  # each run as a process: black never imported, ruff imported by name for its finder
+
+# flake8 runs wemake-python-styleguide and the plugins ruff has no rules for; ruff does the rest.
+[tool.flake8]
+select = ["WPS", "E99"]
+ignore = [
+    "WPS111",
+    "WPS410",
+    "WPS501",
+]
+exclude = [".git", ".venv", "__pycache__"]
+doctests = true
+
+# The tree of libcst is matched by patterns, whose lines read deep; as in pashe.
+max-line-complexity = 21
+# A function is as long as one step it takes: split only to fit a count, it makes the reader jump.
+max-local-variables = 9
+max-module-members = 11
+# `value` is a field of a filter in the API: what a member is assigned.
+allowed-domain-names = ["value"]
+
+per-file-ignores = [
+    "*/__init__.py: WPS412",
+    # a condition for each fact of a member, the words the tables of the groups are written in
+    "src/ordnung/_internal/domain/conditions.py: WPS202",
+    "src/ordnung/_internal/domain/groups.py: WPS235",
+    "src/ordnung/_internal/source/members.py: WPS202",  # a function for each kind of statement
+    "src/ordnung/_internal/domain/planner.py: WPS201, WPS202",  # the plan and the sort it rests on
+    "src/ordnung/_internal/source/file.py: WPS201",  # the reader and the writer of a file, over libcst
+    "src/ordnung/_internal/cli/commands.py: WPS201, WPS202",  # the commands and the steps they share
+    "src/ordnung/_internal/app/run.py: WPS201",  # the run, where the parts of ordnung meet
+    # the orders of the presets, written out as the user writes them
+    "src/ordnung/_internal/config/presets.py: WPS226",
+    "src/ordnung/_internal/config/schema.py: WPS202",  # the tables of the config, and how the user writes them
+    "src/ordnung/_internal/config/builder.py: WPS201, WPS202",  # it turns each table into the object of the domain it stands for
+    "src/ordnung/_internal/cli/report.py: WPS202",  # each format, and the words of each reason
+    # a rule for each kind of statement that moves or goes with another
+    "src/ordnung/_internal/source/units.py: WPS202",
+]
+
+# The modules of ordnung import one another one way; `just lint` checks them.
+[tool.importlinter]
+root_package = "ordnung"
+exclude_type_checking_imports = true
+
+[[tool.importlinter.contracts]]
+name = "The command line over the run over the config over the core and the outside world over the source over the domain"
+type = "layers"
+layers = [
+    "ordnung._internal.cli",
+    "ordnung._internal.app",
+    "ordnung._internal.config",
+    "ordnung._internal.core | ordnung._internal.outside",
+    "ordnung._internal.source",
+    "ordnung._internal.domain",
+]
+
+[tool.mypy]
+python_version = "3.12"
+exclude = ["^tests/cases/"]  # the code the tests reorder, out of order on purpose
+strict = true
+extra_checks = true
+strict_equality_for_none = true
+warn_unreachable = true
+disallow_any_unimported = true
+pretty = true
+enable_error_code = [
+    "deprecated",
+    "exhaustive-match",
+    "explicit-override",
+    "ignore-without-code",
+    "mutable-override",
+    "possibly-undefined",
+    "redundant-expr",
+    "redundant-self",
+    "truthy-bool",
+    "truthy-iterable",
+    "unimported-reveal",
+    "unused-awaitable",
+]
+
+# ordnung over its own code; the cases of the tests are out of order on purpose.
+[tool.ordnung]
+extend-exclude = ["tests/cases"]
+formatter = "ruff"
+
+# Docstrings in Google style must agree with the signatures they document.
+[tool.pydoclint]
+style = "google"
+arg-type-hints-in-docstring = false
+check-return-types = false
+check-yield-types = false
+skip-checking-raises = true  # Raises lists what a caller sees, raised deeper as often as here
+allow-init-docstring = true  # the Args of a constructor are in __init__
+
+[tool.pyrefly]
+project-includes = ["src", "tests", "noxfile.py"]
+project-excludes = ["tests/cases/**"]  # the code the tests reorder, out of order on purpose
+search-path = ["src", "."]
+min-severity = "warn"
+preset = "strict"
+
+[tool.pyrefly.errors]
+implicit-any-attribute = false
+implicit-any-empty-container = false
+implicit-any-lambda = false
+unused-ignore = true
+
+# The Python of the environment, while mypy checks the lowest one, 3.12: both ends of the range are seen.
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+include = ["src", "tests", "noxfile.py"]
+exclude = ["tests/cases"]  # the code the tests reorder, out of order on purpose
+typeCheckingMode = "strict"
+
+[tool.pytest]
+# importlib keeps the tests off the path, so they cannot import each other
+addopts = ["--import-mode=importlib", "-ra", "--durations=5"]
+doctest_optionflags = ["ELLIPSIS"]
+filterwarnings = ["error"]  # a warning is a bug the tests found
+strict = true
+testpaths = ["tests"]
+
+timeout = "20"  # a hung test fails instead of holding the run
+
+[tool.ruff]
+required-version = ">=0.17.6"
+target-version = "py312"
+line-length = 120
+src = ["src"]
+
+[tool.ruff.format]
+line-ending = "lf"
+exclude = ["tests/cases/**"]  # the code the tests reorder, written as it comes out of ordnung
+docstring-code-format = true
+
+[tool.ruff.lint]
+exclude = ["tests/cases/**"]  # the code the tests reorder, out of order on purpose
+select = ["ALL"]
+ignore = [
+    "COM812",
+    "CPY001",
+    "D1",
+    "E501",
+]
+external = ["WPS"]
+# every module has future annotations: moving an annotation-only import is safe
+extend-safe-fixes = ["TC001", "TC002", "TC003"]
+future-annotations = true
+typing-extensions = false
+
+[tool.ruff.lint.flake8-type-checking]
+# msgspec reads the annotations of a struct as it runs: their names stay imported
+runtime-evaluated-base-classes = ["msgspec.Struct", "ordnung._internal.config.settings._Table"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004", "S101"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.rumdl]
+flavor = "mkdocs"
+line-length = 120  # as ruff: prose wraps before it
+
+[tool.rumdl.MD013]
+tables = false
+code-blocks = false
+
+[tool.rumdl.MD033]
+# the head of the home page and of the README
+allowed-elements = ["b", "div", "p"]
+
+[tool.rumdl.per-file-ignores]
+"README.md" = ["MD033", "MD041"]  # a centered head of HTML, as GitHub renders it
+"docs/index.md" = ["MD025"]  # the name of the hero, beside the title of the page
+
+[tool.slotscheck]
+strict-imports = true
+require-subclass = true
+
+[tool.tombi]
+toml-version = "v1.0.0"
+
+[tool.tombi.format.rules]
+indent-width = 4
+line-width = 120
+
+# One more checker of types, strict, over what pyright reads: it catches what the others miss.
+[tool.ty.src]
+include = ["src", "tests", "noxfile.py"]
+exclude = ["tests/cases"]  # the code the tests reorder, out of order on purpose
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.typos.files]
+extend-exclude = ["*.lock"]
+
+[tool.typos.default.extend-words]
+astroid = "astroid"  # the library of pylint

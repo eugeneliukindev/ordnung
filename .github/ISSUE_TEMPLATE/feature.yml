@@ -1,0 +1,17 @@
+name: Feature
+description: something ordnung could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What order you want, and why what ordnung has falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could look
+      description: The config or the command you would like to write.
+      render: toml
