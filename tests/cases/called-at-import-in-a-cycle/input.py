@@ -1,0 +1,10 @@
+def even(n):
+    return n == 0 or odd(n - 1)
+
+
+def odd(n):
+    return n != 0 and even(n - 1)
+
+
+LIMIT = 10
+EVEN = even(LIMIT)

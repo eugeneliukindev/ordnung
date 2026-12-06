@@ -1,0 +1,17 @@
+# The hooks of ordnung for pre-commit and prek. ordnung runs the files in parallel itself, so a hook takes them all at once.
+- id: ordnung-check
+  name: ordnung check
+  description: Report the members of modules and classes out of order; with `args: [--fix]`, reorder them.
+  entry: ordnung check --force-exclude
+  language: python
+  types_or: [python, pyi]
+  args: []
+  require_serial: true
+- id: ordnung-format
+  name: ordnung format
+  description: Put the members of modules and classes in order.
+  entry: ordnung format --force-exclude
+  language: python
+  types_or: [python, pyi]
+  args: []
+  require_serial: true

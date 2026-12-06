@@ -1,0 +1,12 @@
+__pycache__/
+.venv/
+.mypy_cache/
+.ruff_cache/
+dist/
+.idea/
+coverage/
+.pytest_cache/
+.nox/
+.cache/
+.rumdl_cache/
+site/

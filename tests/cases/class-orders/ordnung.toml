@@ -1,0 +1,27 @@
+[class.groups]
+managers = { value = ["*Manager"] }
+tests = { kind = ["method"], name = ["test_*"], sort = "name" }
+
+[[class.overrides]]
+name = "django-model"
+match = { base = ["django.db.models.Model", "*Model"] }
+plain-assignments = "field"
+group-order = [
+    "docstring",
+    "field",
+    "managers",
+    "nested-class",
+    "dunder-method",
+    "name:save",
+    "property",
+    "method",
+    "*"
+]
+
+[[class.overrides]]
+match = { kind = ["enum"] }
+group-order = ["docstring", "sunder-variable", "field", "sunder-method", "*"]
+
+[[class.overrides]]
+match = { name = ["Test*"] }
+group-order = ["docstring", "tests", "*"]

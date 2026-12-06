@@ -1,0 +1,134 @@
+[project]
+site_name = "ordnung"
+site_description = "Puts the members of Python modules and classes in the order you choose: a check and a fix"
+site_url = "https://eugeneliukindev.github.io/ordnung/"
+repo_url = "https://github.com/eugeneliukindev/ordnung"
+repo_name = "eugeneliukindev/ordnung"
+edit_uri = "edit/main/docs/"
+extra_css = ["stylesheets/ordnung.css"]
+nav = [
+    # Each section is a tab: start, learn the model, take a whole order, look a key up. The guides run in the order a
+    # user meets them, from one order to some classes and some files.
+    { "Home" = "index.md" },
+    { "Getting started" = [
+        { "Installation" = "installation.md" },
+        { "First run" = "getting-started.md" },
+    ] },
+    { "User guide" = [
+        { "How it works" = "guide/how-it-works.md" },
+        { "The config" = "guide/configuration.md" },
+        { "The order of groups" = "guide/group-order.md" },
+        { "Private members" = "guide/private.md" },
+        { "Groups of your own" = "guide/groups.md" },
+        { "Nested orders" = "guide/nested-orders.md" },
+        { "Some classes" = "guide/some-classes.md" },
+        { "Some files" = "guide/some-files.md" },
+        { "Other settings" = "guide/settings.md" },
+    ] },
+    { "Presets" = "presets.md" },
+    { "Reference" = [
+        { "Keys" = "reference/keys.md" },
+        { "Built-in groups" = "reference/groups.md" },
+        { "Commands" = "reference/commands.md" },
+        { "What ordnung never moves" = "reference/safety.md" },
+    ] },
+]
+
+[project.theme]
+variant = "modern"
+language = "en"
+logo = "images/logo.svg"
+favicon = "images/favicon.svg"
+font.text = "Inter"
+font.code = "JetBrains Mono"
+features = [
+    "content.action.copy",
+    "content.action.edit",
+    "content.code.annotate",
+    "content.code.copy",
+    "content.tabs.link",
+    "content.tooltips",
+    "navigation.footer",
+    "navigation.indexes",
+    "navigation.instant",
+    "navigation.instant.prefetch",
+    "navigation.path",
+    "navigation.tabs",
+    "navigation.tabs.sticky",
+    "navigation.top",
+    "navigation.tracking",
+    "search.highlight",
+    "toc.follow",
+]
+
+# Python blue and the yellow of a member put in its place; the hex values live in stylesheets/ordnung.css.
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+toc.permalink = true
+toc.toc_depth = 3
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.magiclink = {}
+pymdownx.superfences.custom_fences = [
+    { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+
+[project.plugins.search]
+
+[project.plugins.minify]
+minify_html = true
+
+# The description of a page for search engines and link previews, from its first paragraph
+[project.plugins.meta-descriptions]
+
+# The fonts served from the site itself, with no request to Google Fonts
+[project.plugins.privacy]
+assets_include = ["fonts.googleapis.com/*", "fonts.gstatic.com/*"]
+
+[project.plugins.social]
+# Cards for link previews in the brand blue, around the darker disc of the logo
+cards_layout_options.background_color = "#2b5b84"
+cards_layout_options.color = "#ffffff"
+
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+markdown_description = "ordnung puts the members of Python modules and classes in the order you configure, as a linter and as a formatter, and keeps what the code needs at import in place."
+
+[project.plugins.llmstxt.sections]
+"Getting started" = ["index.md", "installation.md", "getting-started.md"]
+"User guide" = ["guide/*.md", "presets.md"]
+"Reference" = ["reference/*.md"]

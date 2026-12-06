@@ -1,0 +1,38 @@
+name: Bug
+description: ordnung puts a member in the wrong place, breaks the code it reorders, or raises where it shouldn't
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you expected, and what you got instead, with the error and its traceback.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: The shortest module that shows it
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: The config of ordnung
+      description: The [tool.ordnung] table of pyproject.toml, or ordnung.toml.
+      render: toml
+  - type: input
+    id: ordnung
+    attributes:
+      label: ordnung
+      placeholder: "0.1.0, from: python -c 'import ordnung; print(ordnung.__version__)'"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python
+      placeholder: 3.14.2
+    validations:
+      required: true

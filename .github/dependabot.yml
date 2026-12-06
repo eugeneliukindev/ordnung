@@ -1,0 +1,17 @@
+# The actions of the workflows alone: the dependencies of ordnung are pyproject.toml's floors, which a bot would raise,
+# and uv.lock, upgraded by hand with uv lock --upgrade.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7  # a release a week old: one taken over and pulled is gone by then
+    groups:
+      actions:
+        patterns:
+          - '*'
+    commit-message:
+      prefix: ci

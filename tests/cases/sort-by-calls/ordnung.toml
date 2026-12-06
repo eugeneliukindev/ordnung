@@ -1,0 +1,7 @@
+sort = "calls"
+
+[module]
+group-order = ["function", "class"]
+
+[class]
+group-order = ["method"]
