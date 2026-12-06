@@ -16,6 +16,76 @@
 | `class.overrides`, `class.builtin` | none | [Some classes](../guide/some-classes.md) |
 | `overrides` | none | [Some files](../guide/some-files.md) |
 
+## A full config
+
+Every key and every form of an entry, in one config that ordnung takes as it is. Each comment says what a key takes;
+the guides linked in [All keys](#all-keys) tell each in full.
+
+```toml
+[tool.ordnung]
+target-version = "py312"                # "py312" to "py315"; not set: from requires-python
+exclude = [".git", ".venv", "build", "dist"]  # patterns of .gitignore; replaces the default list
+extend-exclude = ["migrations/"]        # adds to exclude
+section-comments = "barrier"            # "barrier" | "attach": what a comment with a blank line below it does
+sort = "source"                         # inside a group: "source" | "name" | "calls"
+extend-safe-decorators = ["app.cache.*"]  # adds to safe-decorators: decorators that register nothing
+formatter = "ruff"                      # "none" | "ruff" | "black": each file ordnung changed goes through it
+preset = "ordnung"                      # "ordnung" | "pep8" | "cce": the orders and groups to start from
+
+# ---------------------------------------------------------------- the order of a module, top down
+[tool.ordnung.module]
+group-order = [
+    "docstring",                        # a built-in group
+    "import",
+    "settings",                         # a group of your own, from module.groups
+    "...",                              # the groups of the preset not listed here, in its order
+    "handlers",
+    "name:main",                        # one member, by its name
+    "private",                          # each private member no private-<group> takes
+    "*",                                # each member of no group listed
+]
+
+[tool.ordnung.module.groups]            # a member fits a group when it fits all of its filters
+settings = { value = ["*Settings"] }    # what it is assigned
+handlers = { kind = ["function"], name = ["on_*"], async = true, sort = "name" }
+
+# ---------------------------------------------------------------- the order of a class, top down
+[tool.ordnung.class]
+group-order = [
+    "docstring",
+    "field",
+    "managers",
+    "views",
+    { group = "property", group-order = ["*", "private-property"], sort = "name" },  # a nested order
+    "...",
+    "receivers",
+    "internals",
+]
+builtin = ["django", "enum", "pydantic", "pytest", "sqlalchemy", "unittest"]  # orders ordnung ships
+
+[tool.ordnung.class.groups]
+managers = { kind = ["class-variable"], annotation = ["*Manager"] }  # its annotation
+views = { kind = ["nested-class"], base = ["*View"] }                # a base class
+receivers = { decorator = ["django.dispatch.receiver"] }            # a decorator
+internals = { kind = ["method"], visibility = ["private", "mangled"] }  # also public, dunder, sunder
+
+# ---------------------------------------------------------------- an order of some classes
+[[tool.ordnung.class.overrides]]        # the first whose match fits a class wins
+name = "commands"                       # how ordnung names it in its reports
+match = { kind = ["dataclass"], name = ["*Command"] }  # also base and decorator; all must fit
+group-order = ["docstring", "field", "name:execute", "..."]
+plain-assignments = "field"             # "class-variable" | "field": what x = 1 is in such a class
+
+# ---------------------------------------------------------------- other settings for some files
+[[tool.ordnung.overrides]]              # a later one wins over those before it
+files = ["tests/**"]                    # patterns of .gitignore, from the directory of the config
+sort = "name"
+extend-safe-decorators = ["pytest.mark.*"]
+module.group-order = ["...", "fixture", "test"]
+class.groups.factories = { kind = ["method"], name = ["make_*"] }  # groups add to those above
+class.group-order = ["factories", "..."]
+```
+
 ## The default config
 
 The settings with no config. The orders and the groups come from the preset: see [Presets](../presets.md).
