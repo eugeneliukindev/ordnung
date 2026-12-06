@@ -209,17 +209,19 @@ repos:
 
 ```toml
 [tool.ordnung]
-preset = "ordnung"
-formatter = "ruff"
+preset = "ordnung"     # the order to start from
+formatter = "ruff"     # format each file ordnung changes
+sort = "calls"         # inside a group, each member above what it calls
 
 [tool.ordnung.class]
-group-order = ["field", "property", "method", "*", "private"]   # all that is private at the end
+group-order = ["...", "deprecated"]   # the order of the preset, then deprecated methods last
 ```
 
 ## Documentation
 
 **[eugeneliukindev.github.io/ordnung](https://eugeneliukindev.github.io/ordnung/)**: how it works, every key, the
-presets, the built-in groups and the commands.
+presets, the built-in groups and the commands. Every key in one config:
+[a full config](https://eugeneliukindev.github.io/ordnung/reference/keys/#a-full-config).
 
 ## Development
 
