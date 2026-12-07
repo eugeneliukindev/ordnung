@@ -38,6 +38,11 @@ and a `CACHEDIR.TAG`, so backups do; each run keeps the files of its own version
 | --- | --- |
 | `ORD001` | a member of a module out of order |
 | `ORD002` | a member of a class out of order |
+| `ORD003` | a comment `# ordnung: <word>` of a word ordnung does not know, which does nothing |
+| `ORD004` | a `# noqa` naming a code of ordnung that keeps nothing in place |
+
+`ordnung check --fix` puts `ORD001` and `ORD002` right; `ORD003` and `ORD004` are left to you, and keep the exit code
+1 until they are fixed.
 
 ??? example "The output formats"
 

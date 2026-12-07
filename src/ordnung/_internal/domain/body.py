@@ -1,9 +1,9 @@
-"""A body to order: the module or a class, its parts in the order of the source, and what each needs at import."""
+"""A body to order: the module or a class, its parts in the order of the source, and what each depends on at import."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -17,13 +17,20 @@ class BodyKind(StrEnum):
     CLASS = "class"
 
 
+class Barrier(Enum):
+    """A part that is no member and stays where it is, by what a report calls it; never equal to a name of a group."""
+
+    # code that stays: it runs for its effect, or a comment keeps it
+    CODE = "barrier"
+    # the comments that head a section
+    SECTION = "section"
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Part:
-    """A part of a body: a unit that may move, a unit that stays where it is, or the comments that head a section."""
+    """A part of a body: a member, which may move, or a barrier, which stays where it is and lets nothing pass."""
 
-    # `None` for a barrier: a unit that stays, or a section
-    member: Member | None
-    is_section: bool
+    holds: Member | Barrier
     # of the first statement; of the statement below it for a section
     line: int
     column: int
@@ -47,8 +54,8 @@ class Body:
     # `None` for the module
     owner: Owner | None
     parts: tuple[Part, ...]
-    # indices of `parts`: a part, and a later one that needs it at import
-    needs: frozenset[tuple[int, int]]
+    # indices of `parts`: a part, and a later one that depends on it at import
+    dependencies: frozenset[tuple[int, int]]
     # indices of `parts`: a part, and another that reads what it defines, at import or later
     reads: frozenset[tuple[int, int]] = frozenset()
     # indices of `parts`: a part that reads a name at import as the scopes around know it, and a later one that binds it

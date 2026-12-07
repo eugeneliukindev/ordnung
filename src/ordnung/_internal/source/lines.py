@@ -5,31 +5,50 @@ from __future__ import annotations
 import ast
 import io
 import tokenize
+from dataclasses import dataclass
 from itertools import takewhile
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ordnung._internal.source.members import Written
+    from ordnung._internal.source.members import Statements
+    from ordnung._internal.source.scopes import Definition
 
 
-class SourceLines:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Comment:
+    """A comment of a source: its line from 1, its column from 0 in bytes, and its text from its `#`."""
+
+    line: int
+    column: int
+    text: str
+
+
+class SourceLines:  # noqa: WPS214 - each question asked of the lines of a source, in one place
     """The lines of a source, numbered from 1, each with its end; and the comments `tokenize` finds on them.
 
     A line keeps its bytes as they are: its encoding, its indentation and its end, of Unix or of Windows.
     """
 
-    __slots__ = ("_comments", "_lines", "newline")
+    __slots__ = ("_comments", "_lines", "comments", "newline")
 
     def __init__(self, source: bytes) -> None:
         """Take a source that `ast` parsed: `tokenize` reads it too."""
         self._lines = source.splitlines(keepends=True)
-        ends = (line[len(line.rstrip(b"\r\n")) :] for line in self._lines)
+        ends = (_end(line) for line in self._lines)
         # of the first line that has one
         self.newline = next((end for end in ends if end), b"\n")
-        self._comments: dict[int, str] = {}
+        self._comments: dict[int, Comment] = {}
+        encoding = "utf-8"
         for token in tokenize.tokenize(io.BytesIO(source).readline):
-            if token.type == tokenize.COMMENT:
-                self._comments[token.start[0]] = token.string
+            if token.type == tokenize.ENCODING:
+                encoding = token.string
+            elif token.type == tokenize.COMMENT:
+                line, column = token.start
+                # `tokenize` counts the characters of the line, the column of `ast` its bytes
+                start = len(token.line[:column].encode(encoding))
+                self._comments[line] = Comment(line=line, column=start, text=token.string)
+        # each comment of the source, in the order of its lines
+        self.comments = tuple(self._comments.values())
 
     def text(self, number: int) -> bytes:
         """A line as written, with its end."""
@@ -37,7 +56,15 @@ class SourceLines:
 
     def comment(self, number: int) -> str | None:
         """The comment on a line, from its `#`; `None` for a line with none."""
-        return self._comments.get(number)
+        found = self._comments.get(number)
+        return None if found is None else found.text
+
+    def without(self, comment: Comment) -> bytes:
+        """The source with one of its `comments` taken out of its line, as if it was never written."""
+        lines = list(self._lines)
+        line = lines[comment.line - 1]
+        lines[comment.line - 1] = line[: comment.column].rstrip() + _end(line)
+        return b"".join(lines)
 
     def is_blank(self, number: int) -> bool:
         """Whether a line holds nothing but whitespace."""
@@ -80,7 +107,7 @@ class StatementLines:
         as_deep = takewhile(lambda line: self._lines.is_blank(line) or self._lines.indent(line) >= depth, between)
         return max((line for line in as_deep if not self._lines.is_blank(line)), default=end)
 
-    def header_end(self, node: ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) -> int:
+    def header_end(self, node: Definition) -> int:
         """The line that ends the header of a definition, the line of its colon: that of its body, for a body on it."""
         first = node.body[0]
         if self._lines.indent(first.lineno) != first.col_offset:
@@ -91,9 +118,9 @@ class StatementLines:
             line -= 1
         return line
 
-    def naming_comments(self, written: Written) -> tuple[str, ...]:
+    def naming_comments(self, statements: Statements) -> tuple[str, ...]:
         """The comments at the end of the lines that name a member: its decorators, and its `def`, `class` or line."""
-        match written:
+        match statements:
             case [ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() as definition]:
                 ends = [decorator.end_lineno or decorator.lineno for decorator in definition.decorator_list]
                 ends.append(self.header_end(definition))
@@ -101,7 +128,7 @@ class StatementLines:
                 # a compound statement names no member
                 ends = []
             case _:
-                ends = [written[-1].end_lineno or written[-1].lineno]
+                ends = [statements[-1].end_lineno or statements[-1].lineno]
         return tuple(comment for line in ends if (comment := self._lines.comment(line)) is not None)
 
 
@@ -145,3 +172,8 @@ def last_block(statement: ast.stmt) -> list[ast.stmt]:  # noqa: WPS212 - a retur
             return cases[-1].body
         case _:
             return []
+
+
+def _end(line: bytes) -> bytes:
+    """The end of a line as written: of Unix, of Windows, or none for a last line with none."""
+    return line[len(line.rstrip(b"\r\n")) :]

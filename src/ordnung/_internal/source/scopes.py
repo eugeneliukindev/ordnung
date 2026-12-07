@@ -15,11 +15,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
 # what an annotation annotates
-type Annotated = ast.AnnAssign | ast.FunctionDef | ast.AsyncFunctionDef
-# a read of a name, and the bindings it refers to
-type Read = tuple[Access, list[Binding]]
+type AnnotatedNode = ast.AnnAssign | Function
 
 _BUILTINS = frozenset(builtins.__dict__)
+
+# a definition, which binds its name and makes a scope
+Function = ast.FunctionDef | ast.AsyncFunctionDef
+Definition = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 
 
 class ScopeKind(Enum):
@@ -75,14 +77,22 @@ class Scope:
 
 
 @dataclass(frozen=True, slots=True)
-class Access:
+class NameRead:
     """A read of a name: where it is, the scope it is read in, and what the annotation it is in annotates."""
 
     name: str
     line: int
     scope: Scope
     # `None` out of an annotation
-    annotation_of: Annotated | None
+    annotation_of: AnnotatedNode | None
+
+
+@dataclass(frozen=True, slots=True)
+class Resolved:
+    """A read of a name, and the bindings it refers to."""
+
+    read: NameRead
+    bindings: list[Binding]
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +107,7 @@ class AttributeRead:
 class Scopes:
     """The scopes of a module, the scope of the body of each class, every read of a name and of an attribute of one."""
 
-    __slots__ = ("_attribute_lines", "_attribute_reads", "_resolved", "_shadowed", "accesses", "module", "of_class")
+    __slots__ = ("_attribute_lines", "_attribute_reads", "_resolved", "_shadowed", "module", "name_reads", "of_class")
 
     def __init__(self, module: ast.Module) -> None:
         """Read the scopes of a module, each name it binds and each read of a name."""
@@ -105,24 +115,24 @@ class Scopes:
         visitor.visit(module)
         self.module = visitor.module
         self.of_class = visitor.of_class
-        self.accesses = visitor.accesses
+        self.name_reads = visitor.name_reads
         self._attribute_reads = sorted(visitor.attribute_reads, key=lambda read: read.line)
         self._attribute_lines = [read.line for read in self._attribute_reads]
-        self._resolved: dict[Scope, list[Read]] = {}
-        self._shadowed: dict[Scope, list[Read]] = {}
-        for access in self.accesses:
-            scope, bindings = self.resolve(access.name, access.scope, line=access.line)
+        self._resolved: dict[Scope, list[Resolved]] = {}
+        self._shadowed: dict[Scope, list[Resolved]] = {}
+        for read in self.name_reads:
+            scope, bindings = self.resolve(read.name, read.scope, line=read.line)
             if scope is not None:
-                self._resolved.setdefault(scope, []).append((access, bindings))
+                self._resolved.setdefault(scope, []).append(Resolved(read, bindings))
             # each scope the read passes on its way binds the name below it, if at all: there it would mean that binding
-            passed: Scope | None = access.scope
+            passed: Scope | None = read.scope
             while passed is not None and passed is not scope:
-                later = passed.bindings_seen(access.name, read_in=access.scope, line=sys.maxsize)
+                later = passed.bindings_seen(read.name, read_in=read.scope, line=sys.maxsize)
                 if later:
-                    self._shadowed.setdefault(passed, []).append((access, later))
+                    self._shadowed.setdefault(passed, []).append(Resolved(read, later))
                 passed = passed.parent
 
-    def reads_of(self, scope: Scope) -> list[Read]:
+    def reads_of(self, scope: Scope) -> list[Resolved]:
         """Each read of a name that resolves to bindings of a scope, with those bindings."""
         return self._resolved.get(scope, [])
 
@@ -132,7 +142,7 @@ class Scopes:
         end = bisect.bisect_right(self._attribute_lines, last)
         return self._attribute_reads[start:end]
 
-    def shadowed_in(self, scope: Scope) -> list[Read]:
+    def shadowed_in(self, scope: Scope) -> list[Resolved]:
         """Each read of a name that resolves past a scope which binds the name below the read, with those bindings."""
         return self._shadowed.get(scope, [])
 
@@ -194,17 +204,17 @@ class _Visitor(ast.NodeVisitor):  # noqa: WPS214 - a hook for each node that bin
     def __init__(self) -> None:
         self.module = Scope(ScopeKind.MODULE, None, "")
         self.of_class: dict[ast.ClassDef, Scope] = {}
-        self.accesses: list[Access] = []
+        self.name_reads: list[NameRead] = []
         self.attribute_reads: list[AttributeRead] = []
         self._scope: Scope = self.module
-        self._annotation_of: Annotated | None = None
+        self._annotation_of: AnnotatedNode | None = None
 
     @override
     def visit_Name(self, node: ast.Name) -> None:
         if isinstance(node.ctx, ast.Store):
             self._scope.bind(node.id, node.lineno)
         else:
-            self.accesses.append(Access(node.id, node.lineno, self._scope, self._annotation_of))
+            self.name_reads.append(NameRead(node.id, node.lineno, self._scope, self._annotation_of))
 
     @override
     def visit_Attribute(self, node: ast.Attribute) -> None:
@@ -341,7 +351,7 @@ class _Visitor(ast.NodeVisitor):  # noqa: WPS214 - a hook for each node that bin
         self._scope.bind(node.name, node.lineno)
         self.generic_visit(node)
 
-    def _function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+    def _function(self, node: Function) -> None:
         self._scope.bind(node.name, node.lineno, bound_after=node.end_lineno)
         self._type_parameters(node.type_params)
         self._visit_all(node.decorator_list, node.args.defaults, node.args.kw_defaults)
@@ -375,7 +385,7 @@ class _Visitor(ast.NodeVisitor):  # noqa: WPS214 - a hook for each node that bin
         self._visit_all(produced)
         self._leave()
 
-    def _annotated(self, annotation: ast.expr, owner: Annotated) -> None:
+    def _annotated(self, annotation: ast.expr, owner: AnnotatedNode) -> None:
         around = self._annotation_of
         self._annotation_of = owner
         self.visit(annotation)

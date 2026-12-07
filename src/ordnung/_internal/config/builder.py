@@ -1,4 +1,4 @@
-"""The tables of a config turned into what the core orders a file by: presets laid over, filters into conditions.
+"""The tables of a config turned into what a file is reordered by: presets laid over, filters into conditions.
 
 The turning finds the mistakes the types of the tables cannot tell: how the groups and the orders fit together.
 """
@@ -23,7 +23,6 @@ from ordnung._internal.config.schema import (
     NestedOrderTable,
     PlainAssignments,
 )
-from ordnung._internal.core.reorder import Settings
 from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
     Annotated,
@@ -35,7 +34,7 @@ from ordnung._internal.domain.conditions import (
     Named,
     Visible,
 )
-from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS, BuiltinGroup, InGroup, builtin_groups
+from ordnung._internal.domain.groups import BuiltinGroup, InGroup, builtin_groups, builtin_groups_by_name
 from ordnung._internal.domain.order import (
     ANY_PRIVATE,
     AnyPrivate,
@@ -46,13 +45,15 @@ from ordnung._internal.domain.order import (
     Sort,
     UserGroup,
 )
+from ordnung._internal.reorder import Settings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
+    from ordnung._internal.adapters.formatters import FormatterName
     from ordnung._internal.config.schema import ClassOrderTable, FileOverrideTable, SettingsTable
     from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.order import Place
+    from ordnung._internal.domain.order import Entry
 
 
 _FIELD = "field"
@@ -69,8 +70,8 @@ class ConfigMistake(Exception):  # noqa: N818 - a mistake of the user, not an er
         self.reason = reason
 
 
-class SettingsBuilder:
-    """The settings of the domain made of the tables of a config, and the mistakes the types of the tables cannot tell.
+class FileSettings:
+    """The settings of a file as the tables of its config set them, and the mistakes their types cannot tell.
 
     A preset fills what the tables leave out; `"..."` in an order is the order of the preset written out in its place.
     """
@@ -82,7 +83,17 @@ class SettingsBuilder:
         self._written = written
         self.table = _with_presets(written)
 
-    def for_file(self, relative: str) -> SettingsBuilder:
+    @property
+    def formatter(self) -> FormatterName:
+        """The formatter a file goes through once ordnung changed it."""
+        return self.table.formatter
+
+    @property
+    def encoded(self) -> bytes:
+        """The settings as bytes: the same for the same settings."""
+        return msgspec.json.encode(self.table)
+
+    def for_file(self, relative: str) -> FileSettings:
         """The settings of a file, by its path from the config: each override whose patterns match it laid over."""
         applied = [
             override
@@ -91,10 +102,10 @@ class SettingsBuilder:
         ]
 
         # each override is checked as the config is read; groups only add up, so together they hold too
-        return SettingsBuilder(reduce(_laid_over, applied, self.table))
+        return FileSettings(reduce(_laid_over, applied, self.table))
 
     def build(self) -> Settings:
-        """What the core orders a file by.
+        """What a file is reordered by.
 
         Raises `ConfigMistake` for the first mistake: of a group, of an order, of the match of an order of some classes.
         """
@@ -124,45 +135,45 @@ class _OrderNames:
     groups: Mapping[str, GroupTable]
     body_kind: BodyKind
 
-    def written_out(  # noqa: WPS231 - a case for each kind of entry, inside a nested order or not
+    def written_out(  # noqa: WPS231 - a case for each kind of written entry, inside a nested order or not
         self,
-        entries: Sequence[str | NestedOrderTable],
+        written_entries: Sequence[str | NestedOrderTable],
         *,
         nest: BuiltinGroup | None = None,
         sort: Sort | None = None,
-    ) -> Iterator[tuple[str, Place, Sort | None]]:
-        """Each place of the entries, with the name it is listed by and the sort a nested order sets for it.
+    ) -> Iterator[tuple[str, Entry, Sort | None]]:
+        """Each entry of the written entries, with the name it is listed by and the sort a nested order sets for it.
 
         Raises `ConfigMistake` for a name of no group, or one nested where it is not below the group around it.
         """
-        for entry in entries:
-            if isinstance(entry, NestedOrderTable):
-                inner = self.builtin.get(entry.group)
+        for written_entry in written_entries:
+            if isinstance(written_entry, NestedOrderTable):
+                inner = self.builtin.get(written_entry.group)
                 if inner is None:
-                    reason = f"no built-in group `{entry.group}` of a {self.body_kind} to nest"
+                    reason = f"no built-in group `{written_entry.group}` of a {self.body_kind} to nest"
                     raise ConfigMistake(key=self.key, reason=reason)
 
-                self._check_below(entry.group, inner, nest=nest)
-                yield from self.written_out(entry.group_order, nest=inner, sort=entry.sort or sort)
-            elif entry == REST and nest is not None:
+                self._check_below(written_entry.group, inner, nest=nest)
+                yield from self.written_out(written_entry.group_order, nest=inner, sort=written_entry.sort or sort)
+            elif written_entry == REST and nest is not None:
                 yield nest.name, nest, sort
             else:
-                place = self._resolve_place(entry, sort=sort)
-                if place is None:
-                    reason = f"no group `{entry}`: neither a built-in group of a {self.body_kind} nor one of {self.body_kind}.groups"
+                entry = self._resolve_entry(written_entry, sort=sort)
+                if entry is None:
+                    reason = f"no group `{written_entry}`: neither a built-in group of a {self.body_kind} nor one of {self.body_kind}.groups"
                     raise ConfigMistake(key=self.key, reason=reason)
 
-                self._check_below(entry, place, nest=nest)
-                yield entry, place, sort
+                self._check_below(written_entry, entry, nest=nest)
+                yield written_entry, entry, sort
 
-    def _resolve_place(self, name: str, *, sort: Sort | None) -> Place | None:
-        """The place a name stands for; `None` for a name of no group."""
+    def _resolve_entry(self, name: str, *, sort: Sort | None) -> Entry | None:
+        """The entry a name stands for; `None` for a name of no group."""
         slot = name.removeprefix(NAME_SLOT)
         group = self.groups.get(name)
 
         if name == REST:
             return Rest()
-        any_private = next((place for place in ANY_PRIVATE if place.name == name), None)
+        any_private = next((entry for entry in ANY_PRIVATE if entry.name == name), None)
         if any_private is not None:
             return any_private
         if name.startswith(NAME_SLOT):
@@ -171,8 +182,8 @@ class _OrderNames:
             return UserGroup(name=name, condition=_build_filter(group, self.builtin), sort=group.sort or sort)
         return self.builtin.get(name)
 
-    def _check_below(self, name: str, place: Place, *, nest: BuiltinGroup | None) -> None:
-        """Raise `ConfigMistake` unless a place may stand in the nested order of `nest`, when there is one.
+    def _check_below(self, name: str, entry: Entry, *, nest: BuiltinGroup | None) -> None:
+        """Raise `ConfigMistake` unless an entry may stand in the nested order of `nest`, when there is one.
 
         Below a group stand the groups under it in the tree, a group of the user all of whose kinds are under it or
         are it, and `name:<name>`; not `private` or `mangled`, which take members of every group.
@@ -180,18 +191,18 @@ class _OrderNames:
         if nest is None:
             return
 
-        match place:
+        match entry:
             case BuiltinGroup():
-                fits = _below(place.parent, nest)
+                is_below = _below(entry.parent, nest)
             case UserGroup(name=group_name) if group_name in self.groups:
                 below = [self.builtin.get(name) for name in self.groups[group_name].kind]
-                fits = bool(below) and all(_below(group, nest) for group in below)
+                is_below = bool(below) and all(_below(group, nest) for group in below)
             case AnyPrivate():
-                fits = False
+                is_below = False
             case _:
-                fits = True
+                is_below = True
 
-        if not fits:
+        if not is_below:
             raise ConfigMistake(key=self.key, reason=f"`{name}` is not below `{nest.name}`")
 
 
@@ -231,7 +242,7 @@ def _with_presets(table: SettingsTable) -> SettingsTable:
 
 
 def _build_settings(table: SettingsTable) -> Settings:
-    """What the core orders a file by, of its settings, resolved first if they are not.
+    """What a file is reordered by, of its settings, resolved first if they are not.
 
     Raises `ConfigMistake` for the first mistake of the settings: of a group, of an order, of the match of an order of
     some classes.
@@ -242,6 +253,7 @@ def _build_settings(table: SettingsTable) -> Settings:
 
     default = ClassOrder(
         name=None,
+        match=Anything(),
         order=_build_order(
             "class.group-order",
             table.class_.group_order or (),
@@ -268,7 +280,7 @@ def _build_settings(table: SettingsTable) -> Settings:
             groups=table.module.groups,
             sort=table.sort,
         ),
-        class_orders=ClassOrders([*own, *builtin], default=default),
+        class_orders=ClassOrders(orders=(*own, *builtin), default=default),
         section_comments=table.section_comments,
         safe_decorators=(*table.safe_decorators, *table.extend_safe_decorators),
         target_version=table.target_version,
@@ -299,18 +311,18 @@ def _unused_group_mistake(table: SettingsTable) -> ConfigMistake | None:  # noqa
 
 def _names_in(order: Sequence[str | NestedOrderTable]) -> Iterator[str]:
     """Each name an order lists, those of its nested orders among them."""
-    for entry in order:
-        if isinstance(entry, NestedOrderTable):
-            yield entry.group
-            yield from _names_in(entry.group_order)
+    for written_entry in order:
+        if isinstance(written_entry, NestedOrderTable):
+            yield written_entry.group
+            yield from _names_in(written_entry.group_order)
         else:
-            yield entry
+            yield written_entry
 
 
 def _build_filter(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Condition:
-    """The condition of the filters a group sets, all of them; with none set, every member fits.
+    """The condition of the filters a group sets, all of them; with none set, every member matches.
 
-    The names of `kind` are looked up in `builtin`, and fit nothing when none of them is there.
+    The names of `kind` are looked up in `builtin`, and match nothing when none of them is there.
     """
     globs = (
         (group.name, Named),
@@ -335,7 +347,7 @@ def _build_filter(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Con
 
 def _build_order(
     key: str,
-    entries: Sequence[str | NestedOrderTable],
+    written_entries: Sequence[str | NestedOrderTable],
     *,
     body_kind: BodyKind,
     groups: Mapping[str, GroupTable],
@@ -346,26 +358,26 @@ def _build_order(
     Raises `ConfigMistake` at `key` for a name of no group, a group nested where it is not below the group around it,
     or a group listed twice.
     """
-    places: list[Place] = []
+    entries: list[Entry] = []
     sorts: dict[BuiltinGroup, Sort] = {}
     listed: list[str] = []
 
     names = _OrderNames(
         key=key,
-        builtin={group.name: group for group in builtin_groups(body_kind)},
+        builtin=builtin_groups_by_name(body_kind),
         groups=groups,
         body_kind=body_kind,
     )
 
-    for name, place, place_sort in names.written_out(entries):
+    for name, entry, entry_sort in names.written_out(written_entries):
         if name in listed:
             raise ConfigMistake(key=key, reason=f"`{name}` is listed twice")
         listed.append(name)
-        places.append(place)
-        if isinstance(place, BuiltinGroup) and place_sort is not None:
-            sorts[place] = place_sort
+        entries.append(entry)
+        if isinstance(entry, BuiltinGroup) and entry_sort is not None:
+            sorts[entry] = entry_sort
 
-    return Order(places, builtin=builtin_groups(body_kind), sort=sort, sorts=sorts)
+    return Order(entries, builtin=builtin_groups(body_kind), sort=sort, sorts=sorts)
 
 
 def _below(group: BuiltinGroup | None, nest: BuiltinGroup) -> bool:
@@ -407,24 +419,23 @@ def _build_class_order(
     *,
     groups: Mapping[str, GroupTable],
     sort: Sort,
-) -> tuple[Condition, ClassOrder]:
-    """An order of some classes, at `key` of the settings, with the condition of the classes it orders.
+) -> ClassOrder:
+    """A class order, at `key` of the settings, with the condition of the classes it orders.
 
     Raises `ConfigMistake` for a group of its match or of its order that there is not.
     """
-    module_builtin = {group.name: group for group in MODULE_GROUPS}
+    module_builtin = builtin_groups_by_name(BodyKind.MODULE)
     unknown = next((kind for kind in class_order.match.kind if kind not in module_builtin), None)
     if unknown is not None:
         raise ConfigMistake(key=f"{key}.match", reason=f"no group of a module `{unknown}`")
 
     match = class_order.match
-    fits = _build_filter(
-        GroupTable(kind=match.kind, name=match.name, base=match.base, decorator=match.decorator),
-        module_builtin,
-    )
-
-    return fits, ClassOrder(
+    return ClassOrder(
         name=class_order.name or key.removeprefix("class.builtin."),
+        match=_build_filter(
+            GroupTable(kind=match.kind, name=match.name, base=match.base, decorator=match.decorator),
+            module_builtin,
+        ),
         order=_build_order(
             f"{key}.group-order",
             class_order.group_order,
@@ -443,32 +454,32 @@ def _expanded(
 ) -> tuple[str | NestedOrderTable, ...]:
     """An order with `"..."` written out as the order of the preset; the order of the preset when there is none.
 
-    `"..."` brings the places of the preset the order does not list itself: a group listed stands where it is listed.
+    `"..."` brings the entries of the preset the order does not list itself: a group listed stands where it is listed.
     """
     if order is None:
         return preset
 
     listed = set(_names_in(order))
-    # the first name of a place is its own: a nested order is named by its group
-    rest_of_preset = [place for place in preset if next(_names_in((place,))) not in listed]
+    # the first name of an entry is its own: a nested order is named by its group
+    rest_of_preset = [written_entry for written_entry in preset if next(_names_in((written_entry,))) not in listed]
 
     written: list[str | NestedOrderTable] = []
-    for place in order:
-        if place == PRESET_ORDER:
+    for written_entry in order:
+        if written_entry == PRESET_ORDER:
             written += rest_of_preset
         else:
-            written.append(place)
+            written.append(written_entry)
     return tuple(written)
 
 
 def _group_mistake(name: str, group: GroupTable, *, body_kind: BodyKind) -> str | None:
     """What is wrong with a group of the user of a module or of a class, if anything."""
-    built_in = {builtin_group.name for builtin_group in (*MODULE_GROUPS, *CLASS_GROUPS)}
-    of_body = {builtin_group.name for builtin_group in builtin_groups(body_kind)}
+    built_in = {*builtin_groups_by_name(BodyKind.MODULE), *builtin_groups_by_name(BodyKind.CLASS)}
+    of_body = builtin_groups_by_name(body_kind)
 
     if (
         name in built_in
-        or name in {REST, PRESET_ORDER, *(place.name for place in ANY_PRIVATE)}
+        or name in {REST, PRESET_ORDER, *(entry.name for entry in ANY_PRIVATE)}
         or name.startswith(NAME_SLOT)
     ):
         return "the name of a built-in group is taken"

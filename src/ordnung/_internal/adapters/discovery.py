@@ -13,10 +13,10 @@ if TYPE_CHECKING:
 _SUFFIXES = frozenset((".py", ".pyi"))
 
 
-class Files:
+class FileFinder:
     """Finds the files under some paths, by patterns of `.gitignore` matched against paths from the working directory."""
 
-    __slots__ = ("_excluded", "_gitignore", "_ignored_by", "_root")
+    __slots__ = ("_excluded", "_gitignore", "_gitignores", "_root")
 
     def __init__(self, exclude: Iterable[str], *, root: Path, gitignore: bool) -> None:
         """Take the patterns of what to leave out, the directory their paths start from, and whether `.gitignore` counts.
@@ -26,7 +26,7 @@ class Files:
         self._excluded = pathspec.GitIgnoreSpec.from_lines(exclude)
         self._root = root
         self._gitignore = gitignore
-        self._ignored_by: dict[Path, pathspec.GitIgnoreSpec | None] = {}
+        self._gitignores: dict[Path, pathspec.GitIgnoreSpec | None] = {}
 
     def find(self, paths: Iterable[Path], *, force_exclude: bool) -> Iterator[Path]:
         """The Python files under the paths, in order; a file named outright is read unless `force_exclude`."""
@@ -49,7 +49,7 @@ class Files:
             )
 
     def _is_excluded(self, path: Path, *, directory: bool) -> bool:
-        relative = path.absolute().relative_to(self._root.absolute(), walk_up=True).as_posix()
+        relative = path_from_root(path, self._root)
         return _matches(self._excluded, relative, directory=directory) or (
             self._gitignore and self._is_ignored(path.absolute(), directory=directory)
         )
@@ -69,11 +69,22 @@ class Files:
         )
 
     def _load_gitignore(self, directory: Path) -> pathspec.GitIgnoreSpec | None:
-        if directory not in self._ignored_by:
+        if directory not in self._gitignores:
             gitignore = directory / ".gitignore"
             lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.is_file() else None
-            self._ignored_by[directory] = None if lines is None else pathspec.GitIgnoreSpec.from_lines(lines)
-        return self._ignored_by[directory]
+            self._gitignores[directory] = None if lines is None else pathspec.GitIgnoreSpec.from_lines(lines)
+        return self._gitignores[directory]
+
+
+def path_from_root(path: Path, root: Path) -> str:
+    """A path as the patterns of a root read it: from the root, up with `..` as far as it takes.
+
+    A path on another drive of Windows, which no path from the root reaches, stays whole: no pattern of the root matches it.
+    """
+    try:
+        return path.absolute().relative_to(root.absolute(), walk_up=True).as_posix()
+    except ValueError:  # pragma: win32 cover  # another drive of Windows
+        return path.absolute().as_posix()
 
 
 def _matches(spec: pathspec.GitIgnoreSpec, relative: str, *, directory: bool) -> bool:

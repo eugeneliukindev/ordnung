@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from ordnung._internal.cli.report import RULES
+from ordnung._internal.domain.body import Barrier
+from ordnung._internal.domain.conditions import Anything
 from ordnung._internal.source.code_parts import SectionComments
 from ordnung._internal.source.comments import is_noqa
 from ordnung._internal.source.file import SourceFile, TargetVersion
@@ -231,7 +233,7 @@ def _body(source: str, section_comments: SectionComments) -> Body:
         dedent(source).lstrip().encode(),
         section_comments=section_comments,
         target_version=TargetVersion.PY312,
-        registers=lambda _: False,
+        registers=~Anything(),
     )
     classes = [body for body in read.bodies if body.owner is not None]
     return (
@@ -242,4 +244,4 @@ def _body(source: str, section_comments: SectionComments) -> Body:
 
 
 def _shape(body: Body) -> list[str]:
-    return ["section" if part.is_section else "barrier" if part.member is None else "member" for part in body.parts]
+    return [part.holds.value if isinstance(part.holds, Barrier) else "member" for part in body.parts]

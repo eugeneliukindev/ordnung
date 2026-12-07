@@ -20,7 +20,7 @@ handlers = { kind = ["method"], name = ["on_*"] }      # a group of your own
 | --- | --- | --- |
 | 1 | each member goes into a group | `def total` with `@property` -> `property` |
 | 2 | the groups go in the order of `group-order` | `["field", "property", "method"]` |
-| 3 | the code wins over the order | a constant that needs a class stays below it |
+| 3 | the code wins over the order | a constant that depends on a class stays below it |
 
 ## The tree of groups
 
@@ -37,8 +37,8 @@ method                    def x(self)
 ```
 
 With `group-order = ["field", "method"]`, a property, `__repr__` and `_helper` all go to `method`. Add `"property"`, and
-the properties get a place of their own. All the groups: [The built-in groups](../reference/groups.md). Private members
-get places of their own, such as `private-method`: see [Private members](private.md).
+the properties get an entry of their own. All the groups: [The built-in groups](../reference/groups.md). Private members
+get entries of their own, such as `private-method`: see [Private members](private.md).
 
 ## The code comes first
 
@@ -48,7 +48,7 @@ get places of their own, such as `private-method`: see [Private members](private
 
 !!! important
 
-    The order never breaks the code. Here `DEFAULT_STATUS` is a constant, and constants go first, but it needs `Status`
+    The order never breaks the code. Here `DEFAULT_STATUS` is a constant, and constants go first, but it depends on `Status`
     at import, so it stays below it:
 
     ```python

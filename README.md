@@ -22,7 +22,7 @@
 - A linter that reports the members of modules and classes out of order, and a formatter that puts them in order.
 - The order is yours: groups, their order, where private members go, how a group is sorted, orders for some classes
   and some files.
-- It never breaks the code: what a member needs as the module is imported stays above it.
+- It never breaks the code: what a member depends on as the module is imported stays above it.
 - Groups for what Python code holds: properties, special methods, enums, fixtures and tests, loggers, web apps and
   their endpoints, and more.
 - Three presets to start from; `ordnung`, the default, is the one we recommend.
@@ -178,7 +178,7 @@ if __name__ == "__main__":
 
 - The module: constants, the enum, the classes, the public functions, the private ones, the main block.
 - A class: its fields, how it is made, its properties, its methods, its special methods, its private methods.
-- `DEFAULT_STATUS` is a constant, and constants come first, but it needs `Status` as the module is imported: it stays
+- `DEFAULT_STATUS` is a constant, and constants come first, but it depends on `Status` as the module is imported: it stays
   right below it. ordnung moves whole members and changes nothing inside them.
 
 ## Install

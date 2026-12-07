@@ -70,7 +70,7 @@ sort = "name"
     - It counts calls inside one group: with `private-function` listed, `_read` stays among the private functions.
     - In a class a method calls another by `self`, `cls` or the name of the class.
     - Members that call each other in a ring keep the order of the source among them.
-    - What a member needs as the module is imported still goes above it: see
+    - What a member depends on as the module is imported still goes above it: see
       [What ordnung never moves](../reference/safety.md).
 
 ## `section-comments`
@@ -140,7 +140,7 @@ A full name goes through the imports: `@cache` after `from functools import cach
 target-version = "py314"
 ```
 
-The oldest Python the code runs on, `py312` to `py315`. From `py314` annotations are lazy, so they need nothing above
+The oldest Python the code runs on, `py312` to `py315`. From `py314` annotations are lazy, so they depend on nothing above
 them; `from __future__ import annotations` does the same.
 
 !!! note

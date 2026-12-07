@@ -6,13 +6,13 @@ from enum import StrEnum
 
 import msgspec
 
+from ordnung._internal.adapters.formatters import FormatterName
 from ordnung._internal.domain.member import Visibility
 from ordnung._internal.domain.order import Sort
-from ordnung._internal.outside.formatters import FormatterName
 from ordnung._internal.source.code_parts import SectionComments
 from ordnung._internal.source.file import TargetVersion
 
-# in a `group-order`: the places of the preset it does not list, in their order
+# in a `group-order`: the entries of the preset it does not list, in their order
 PRESET_ORDER = "..."
 # `name:save` in a `group-order`: a group of that one name, with no table
 NAME_SLOT = "name:"
@@ -109,7 +109,7 @@ class _Table(msgspec.Struct, frozen=True, forbid_unknown_fields=True, rename="ke
 
 
 class GroupTable(_Table, frozen=True, omit_defaults=True):
-    """A group of the user: the members that fit all of its filters; a filter of a list fits by any of its values.
+    """A group of the user: the members that match all of its filters; a filter of a list matches by any of its values.
 
     `kind` names built-in groups, each with the groups below it; `name`, `decorator`, `base`, `annotation` and
     `value` are globs of full names.
@@ -129,7 +129,7 @@ class GroupTable(_Table, frozen=True, omit_defaults=True):
 
 
 class NestedOrderTable(_Table, frozen=True, omit_defaults=True):
-    """The groups below a built-in group, in its place in a `group-order`: `*` inside stands for the group itself."""
+    """The groups below a built-in group, in its entry in a `group-order`: `*` inside stands for the group itself."""
 
     group: str
     group_order: tuple[str | NestedOrderTable, ...]
@@ -146,7 +146,7 @@ class ModuleTable(_Table, frozen=True, omit_defaults=True):
 
 
 class MatchTable(_Table, frozen=True, omit_defaults=True):
-    """The classes an order of some classes is for: those that fit all of its filters, as the filters of a group read them.
+    """The classes an order of some classes is for: those that match all of its filters, as the filters of a group read them.
 
     `kind` names built-in groups of a module, such as `enum` or `dataclass`.
     """
@@ -158,7 +158,7 @@ class MatchTable(_Table, frozen=True, omit_defaults=True):
 
 
 class ClassOrderTable(_Table, frozen=True, omit_defaults=True):
-    """An order of the members of the classes its `match` fits, in place of `class.group-order`."""
+    """An order of the members of the classes its `match` matches, in place of `class.group-order`."""
 
     match: MatchTable
     group_order: tuple[str | NestedOrderTable, ...]
@@ -174,7 +174,7 @@ class ClassTable(_Table, frozen=True, omit_defaults=True):
     group_order: tuple[str | NestedOrderTable, ...] | None = None
     groups: dict[str, GroupTable] = msgspec.field(default_factory=dict[str, GroupTable])
     builtin: tuple[BuiltinOrder, ...] = ()
-    # `class.overrides` of the config; the first whose `match` fits a class wins
+    # `class.overrides` of the config; the first whose `match` matches a class wins
     class_orders: tuple[ClassOrderTable, ...] = msgspec.field(default=(), name="overrides")
 
 

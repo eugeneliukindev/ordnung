@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner, Result
 
 from ordnung._internal.cli.commands import commands
-from ordnung._internal.config.builder import SettingsBuilder
+from ordnung._internal.config.builder import FileSettings
 from ordnung._internal.config.schema import SettingsTable
 from ordnung._internal.domain.order import Sort
 from ordnung._internal.source.file import TargetVersion
@@ -438,7 +438,7 @@ def test_show_settings_names_source() -> None:
 def test_show_settings_prints_settings_as_toml() -> None:
     result = _run("format", "--show-settings", "top.py")
 
-    assert _settings(result) == SettingsBuilder(SettingsTable(sort=Sort.NAME)).table
+    assert _settings(result) == FileSettings(SettingsTable(sort=Sort.NAME)).table
 
 
 def test_defaults_are_those_of_docs() -> None:
@@ -447,7 +447,7 @@ def test_defaults_are_those_of_docs() -> None:
 
     documented = msgspec.convert(tomllib.loads(block["toml"])["tool"]["ordnung"], SettingsTable)
 
-    assert SettingsBuilder(documented).table == SettingsBuilder(SettingsTable()).table
+    assert FileSettings(documented).table == FileSettings(SettingsTable()).table
 
 
 def _sort_of(path: Path) -> Sort:

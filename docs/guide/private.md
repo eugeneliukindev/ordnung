@@ -1,7 +1,7 @@
 # Private members
 
 A name tells who may use a member: `_check` is private, `__secret` is mangled. By default a private member stays in its
-[group](how-it-works.md), next to the public ones: a private property is a property. To give private members a place
+[group](how-it-works.md), next to the public ones: a private property is a property. To give private members an entry
 of their own, list one of these in a `group-order`:
 
 | Name | Takes | Of |
@@ -83,10 +83,10 @@ The same names stand in the `group-order` of a module, of an [order of some clas
 
 A private member goes to the first of these the order lists:
 
-1. a [group of your own](groups.md) it fits;
+1. a [group of your own](groups.md) it matches;
 2. `mangled-<its group>` for `__x`, then `private-<its group>`;
 3. `mangled` for `__x`, then `private`;
-4. its group, as if no private place were listed.
+4. its group, as if no private entry were listed.
 
 Its group is the deepest one listed, as in [the order of groups](group-order.md): `private-method` does not take a
 private property while `property` is listed.

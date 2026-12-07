@@ -79,4 +79,4 @@ same name, such as `meta` of the preset `cce`, replaces it.
 
 - [The order of groups](group-order.md): where a group is listed.
 - [The built-in groups](../reference/groups.md): the names `kind` takes.
-- [Nested orders](nested-orders.md): a group of your own inside the place of a built-in one.
+- [Nested orders](nested-orders.md): a group of your own inside the entry of a built-in one.

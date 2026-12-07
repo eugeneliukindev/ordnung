@@ -12,6 +12,8 @@ from typing import Self
 
 import msgspec
 
+from ordnung._internal.adapters.discovery import path_from_root
+
 _DIRECTORY = ".ordnung_cache"
 _IGNORE_ALL = "# made by ordnung, which reads it again on the next run\n*\n"
 # the mark that tells backups and other tools the directory is a cache: https://bford.info/cachedir/
@@ -28,7 +30,7 @@ class FileState:
     digest: str
 
     @classmethod
-    def of(cls, root: Path, path: Path, *, settings: bytes, source: bytes) -> Self:
+    def from_source(cls, root: Path, path: Path, *, settings: bytes, source: bytes) -> Self:
         """The state of a file by its source and the settings it is read by, written out as bytes."""
         return cls(root=root, path=path, digest=hashlib.sha256(b"\0".join((settings, source))).hexdigest())
 
@@ -113,4 +115,4 @@ class NoCache:
 
 
 def _key(state: FileState) -> str:
-    return state.path.absolute().relative_to(state.root.absolute(), walk_up=True).as_posix()
+    return path_from_root(state.path, state.root)

@@ -1,6 +1,6 @@
 """The built-in groups: what a member of a module or of a class is.
 
-Each group is one row: its name, its parent and its condition. A condition is tried only when the parent fits, so it
+Each group is one row: its name, its parent and its condition. A condition is tried only when the parent matches, so it
 says only what sets the group apart from its parent. A parent comes before its children in a table.
 
 Below most groups stands a variant of it for private names, `private-<group>`, and in a class one for mangled names
@@ -10,6 +10,7 @@ below that, `mangled-<group>`.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING, override
 
 from ordnung._internal.domain.body import BodyKind
@@ -30,7 +31,7 @@ from ordnung._internal.domain.conditions import (
 from ordnung._internal.domain.member import Statement, Visibility
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from ordnung._internal.domain.member import Member
 
@@ -76,9 +77,9 @@ class BuiltinGroup:
             return self.variant_of.depth
         return 0 if self.parent is None else self.parent.depth + 1
 
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         """Whether a member is of the group: it meets the condition of the group and of each group above it."""
-        return (self.parent is None or self.parent.fits(member)) and self.condition.fits(member)
+        return (self.parent is None or self.parent.matches(member)) and self.condition.matches(member)
 
 
 _DOCSTRING = BuiltinGroup(name="docstring", parent=None, condition=Is(Statement.DOCSTRING))
@@ -389,20 +390,26 @@ class InGroup(Condition):
         self._groups = groups
 
     @override
-    def fits(self, member: Member) -> bool:
-        return any(group.fits(member) for group in self._groups)
+    def matches(self, member: Member) -> bool:
+        return any(group.matches(member) for group in self._groups)
 
 
 def classify(member: Member, groups: Sequence[BuiltinGroup]) -> frozenset[BuiltinGroup]:
-    """The deepest groups a member fits, one on each branch of the tree it fits."""
-    fitting: set[BuiltinGroup] = set()
+    """The deepest groups a member matches, one on each branch of the tree it matches."""
+    matching: set[BuiltinGroup] = set()
     for group in groups:
-        if (group.parent is None or group.parent in fitting) and group.condition.fits(member):
-            fitting.add(group)
+        if (group.parent is None or group.parent in matching) and group.condition.matches(member):
+            matching.add(group)
 
-    return frozenset(fitting - {child.parent for child in fitting})
+    return frozenset(matching - {child.parent for child in matching})
 
 
 def builtin_groups(kind: BodyKind) -> Sequence[BuiltinGroup]:
     """The built-in groups of a module or of a class, a parent before its children."""
     return MODULE_GROUPS if kind is BodyKind.MODULE else CLASS_GROUPS
+
+
+@cache
+def builtin_groups_by_name(kind: BodyKind) -> Mapping[str, BuiltinGroup]:
+    """The built-in groups of a module or of a class, by their names."""
+    return {group.name: group for group in builtin_groups(kind)}

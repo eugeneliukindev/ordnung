@@ -47,7 +47,7 @@ group-order = [
     "*",                                # each member of no group listed
 ]
 
-[tool.ordnung.module.groups]            # a member fits a group when it fits all of its filters
+[tool.ordnung.module.groups]            # a member matches a group when it matches all of its filters
 settings = { value = ["*Settings"] }    # what it is assigned
 handlers = { kind = ["function"], name = ["on_*"], async = true, sort = "name" }
 
@@ -72,9 +72,9 @@ receivers = { decorator = ["django.dispatch.receiver"] }            # a decorato
 internals = { kind = ["method"], visibility = ["private", "mangled"] }  # also public, dunder, sunder
 
 # ---------------------------------------------------------------- an order of some classes
-[[tool.ordnung.class.overrides]]        # the first whose match fits a class wins
+[[tool.ordnung.class.overrides]]        # the first whose match matches a class wins
 name = "commands"                       # how ordnung names it in its reports
-match = { kind = ["dataclass"], name = ["*Command"] }  # also base and decorator; all must fit
+match = { kind = ["dataclass"], name = ["*Command"] }  # also base and decorator; all must match
 group-order = ["docstring", "field", "name:execute", "..."]
 plain-assignments = "field"             # "class-variable" | "field": what x = 1 is in such a class
 

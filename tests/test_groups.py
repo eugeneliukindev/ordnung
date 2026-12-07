@@ -175,6 +175,15 @@ def test_assignment_in_enum_is_field(body: str, expected: set[str]) -> None:
     assert _names(groups) == expected
 
 
+@pytest.mark.parametrize("groups", [MODULE_GROUPS, CLASS_GROUPS], ids=["module", "class"])
+def test_parent_comes_before_its_children(groups: tuple[BuiltinGroup, ...]) -> None:
+    seen: set[BuiltinGroup] = set()
+
+    for group in groups:
+        assert group.parent is None or group.parent in seen, group.name
+        seen.add(group)
+
+
 def _in_class(body: str) -> str:
     """The lines of a body inside a class `C`, its imports above the class."""
     lines = body.splitlines()
@@ -199,7 +208,7 @@ def _last_member(source: str, *, in_class: bool, assignments_are_fields: bool = 
         qualified_names=lambda node, line: scopes.qualified_names(node, scope, line=line),
         member_names=frozenset(name for statement in body for name in bound_names((statement,))),
     )
-    return replace(reader.read((body[-1],)), assignments_are_fields=assignments_are_fields)
+    return replace(reader.member_of((body[-1],)), assignments_are_fields=assignments_are_fields)
 
 
 def _names(groups: frozenset[BuiltinGroup]) -> set[str]:

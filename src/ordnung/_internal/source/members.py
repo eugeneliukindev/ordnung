@@ -12,8 +12,8 @@ from ordnung._internal.source.scopes import dotted_name
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
 
-# the statements of one stretch of lines: one statement, or the simple statements of a line, as `a = 1; b = 2`
-type Written = tuple[ast.stmt, ...]
+# the statements of one span of lines: one statement, or the simple statements of a line, as `a = 1; b = 2`
+type Statements = tuple[ast.stmt, ...]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -24,10 +24,10 @@ class MemberReader:
     qualified_names: Callable[[ast.expr, int], Sequence[str]]
     member_names: frozenset[str]
 
-    def read(self, written: Written) -> Member:
+    def member_of(self, statements: Statements) -> Member:
         """The member the statements of a part start with, which names it."""
-        statement = statement_of(written)
-        match written:
+        statement = statement_of(statements)
+        match statements:
             case [ast.FunctionDef() | ast.AsyncFunctionDef() as function]:
                 return Member(
                     statement=statement,
@@ -51,7 +51,7 @@ class MemberReader:
                 name = target.id if isinstance(target, ast.Name) else ""
                 return replace(self._assignment(statement, name, value), annotation=self._annotation(annotation))
             case _:
-                return Member(statement=statement, name=_name_of(written))
+                return Member(statement=statement, name=_name_of(statements))
 
     def _assignment(self, statement: Statement, name: str, value: ast.expr | None) -> Member:
         refers = isinstance(value, ast.Name) and value.id in self.member_names and value.id != name
@@ -84,13 +84,13 @@ class MemberReader:
     def _full_name(self, node: ast.expr, *, line: int | None = None) -> str:
         """The full name of what a node names, calls or subscripts; the name as written when no import tells it."""
         resolved = sorted(self.qualified_names(node, line or node.lineno))
-        written = dotted_name(node) or ""
-        return (resolved[0] if resolved else written).removeprefix("builtins.")
+        dotted = dotted_name(node) or ""
+        return (resolved[0] if resolved else dotted).removeprefix("builtins.")
 
 
-def statement_of(written: Written) -> Statement:  # noqa: PLR0911, WPS212 - a return for each kind
+def statement_of(statements: Statements) -> Statement:  # noqa: PLR0911, WPS212 - a return for each kind
     """The kind of the statements of a part, by their syntax alone."""
-    match written:
+    match statements:
         case [ast.FunctionDef() | ast.AsyncFunctionDef()]:
             return Statement.FUNCTION
         case [ast.ClassDef()]:
@@ -107,9 +107,9 @@ def statement_of(written: Written) -> Statement:  # noqa: PLR0911, WPS212 - a re
             return Statement.OTHER
 
 
-def bound_names(written: Written) -> set[str]:
+def bound_names(statements: Statements) -> set[str]:
     """The names statements bind by a definition or an assignment; imports are left to the import sorters."""
-    match written:
+    match statements:
         case [ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name)]:
             return {name}
         case [ast.Assign(targets=targets)]:
@@ -137,9 +137,9 @@ def _simple_statement_of(simple: ast.stmt) -> Statement:  # noqa: WPS212 - a ret
             return Statement.OTHER
 
 
-def _name_of(written: Written) -> str:
+def _name_of(statements: Statements) -> str:
     """The name of a type alias or an import: what it binds, or the module it imports from."""
-    match written:
+    match statements:
         case [ast.TypeAlias(name=ast.Name(id=name))]:
             return name
         case [ast.ImportFrom(module=str() as module)]:

@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner, Result
 
+from ordnung._internal.adapters.formatters import Formatter, FormatterError, FormatterName, find_formatter
 from ordnung._internal.cli.commands import commands
-from ordnung._internal.outside.formatters import Formatter, FormatterError, FormatterName, find_formatter
 
 if TYPE_CHECKING:
     from pathlib import Path

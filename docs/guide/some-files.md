@@ -18,7 +18,7 @@ class.builtin = ["pytest"]
 
 ## Overrides
 
-`[[tool.ordnung.overrides]]` sets other settings for the files its patterns match. It is a list: when several fit a
+`[[tool.ordnung.overrides]]` sets other settings for the files its patterns match. It is a list: when several match a
 file, the later one wins.
 
 | Key | Value | Over the config |
@@ -85,8 +85,21 @@ class Order:
   of ordnung, as `# noqa: E501, ORD002`. A `# noqa` with the codes of other linters alone, as `# noqa: E501`, leaves
   the member to ordnung.
 - `# ordnung: off` and `# ordnung: on` go above a member, on their own lines.
+- A comment that does nothing is reported: `ORD003` for `# ordnung: <word>` of a word ordnung does not know, as a
+  misspelt `# ordnung: of`, and `ORD004` for a `# noqa` naming a code of ordnung where the members would stay as they
+  are without it.
+
+!!! note "With ruff"
+
+    ruff takes a code it does not know in a `# noqa` for a mistake, and `ruff check --fix` may take it out. Tell ruff
+    that the codes of ordnung are another linter's:
+
+    ```toml
+    [tool.ruff.lint]
+    external = ["ORD"]
+    ```
 
 ## See also
 
-- [Some classes](some-classes.md): an order for the classes a `match` fits.
+- [Some classes](some-classes.md): an order for the classes a `match` matches.
 - [Keys](../reference/keys.md): every key and its default.
