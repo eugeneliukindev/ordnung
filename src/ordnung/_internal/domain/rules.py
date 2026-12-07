@@ -7,26 +7,34 @@ from enum import Enum
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.member import Statement
+from ordnung._internal.domain.body import Barrier, BodyKind
+from ordnung._internal.domain.conditions import Calls, Is, Named, PassesModuleName
+from ordnung._internal.domain.groups import APP, IS_FIELD, LOGGER, InGroup
+from ordnung._internal.domain.member import Member, Statement
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
-    from ordnung._internal.domain.body import Body
+    from ordnung._internal.domain.body import Body, Part
     from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.member import Member
 
 # its constraints over a body, each pointing forward
-type Rule = Callable[[Body], Iterable[Constraint]]
+type SafetyRule = Callable[[Body], Iterable[Constraint]]
 
-_ENUM_HOOKS = frozenset(("_generate_next_value_", "_ignore_"))
+_HEAD = Is(Statement.DOCSTRING) | Named("__future__")
+_ENUM_HOOKS = Named("_generate_next_value_", "_ignore_")
+_IMPORTS = Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK)
+# a logger is made by its name alone: the order of calls is nothing to it
+_CALLS_AT_IMPORT = Calls() & ~InGroup(LOGGER)
+# a logger only names itself after the module, and an app finds its files by the name: neither imports the module
+_GIVEN_MODULE_NAME = PassesModuleName() & ~InGroup(LOGGER, APP)
 
 
 class Reason(Enum):
     """Why a part stays before another, in the words of the report."""
 
     HEAD = "the docstring and `from __future__` come first"
-    NEEDED_AT_IMPORT = "it is needed at import"
+    IMPORT_DEPENDENCY = "it is needed at import"
     SHADOWS = "it binds a name read above it, which would then mean it"
     BARRIER = "nothing passes a barrier"
 
@@ -49,28 +57,28 @@ class Constraint:
 
 @dataclass(frozen=True, slots=True)
 class KeepsOrderAmong:
-    """The members that fit a condition, such as the fields, keep the order they have among themselves."""
+    """The members that match a condition, such as the fields, keep the order they have among themselves."""
 
     members: Condition
     reason: Reason
 
     def __call__(self, body: Body) -> Iterator[Constraint]:
-        """Each member that fits before the next that fits."""
-        chain = [index for index, part in enumerate(body.parts) if _fits(self.members, part.member)]
+        """Each member that matches before the next that matches."""
+        chain = [index for index, part in enumerate(body.parts) if _fits(self.members, part)]
         return (Constraint(before, after, self.reason) for before, after in pairwise(chain))
 
 
 @dataclass(frozen=True, slots=True)
 class NeverMovesUp:
-    """A member that fits a condition never moves up: all that is above it stays above it."""
+    """A member that matches a condition never moves up: all that is above it stays above it."""
 
     members: Condition
     reason: Reason
 
     def __call__(self, body: Body) -> Iterator[Constraint]:
-        """Each part above a member that fits before it."""
+        """Each part above a member that matches before it."""
         for index, part in enumerate(body.parts):
-            if _fits(self.members, part.member):
+            if _fits(self.members, part):
                 yield from (Constraint(earlier, index, self.reason) for earlier in range(index))
 
 
@@ -87,35 +95,52 @@ class EnumHooksFirst:
     def __call__(self, body: Body) -> Iterator[Constraint]:
         """Each hook before each member below it."""
         for index, part in enumerate(body.parts):
-            if part.member is not None and part.member.name in _ENUM_HOOKS:
+            if _fits(_ENUM_HOOKS, part):
                 yield from (
                     Constraint(index, later, Reason.ENUM_HOOKS)
                     for later, other in enumerate(body.parts)
-                    if later > index and _fits(self.members, other.member)
+                    if later > index and _fits(self.members, other)
                 )
+
+
+def safety_rules(kind: BodyKind, *, registers: Condition) -> tuple[SafetyRule, ...]:
+    """The rules a body of a kind keeps; `registers` matches a member whose decorator may register it."""
+    rules: tuple[SafetyRule, ...] = (
+        head_first,
+        import_dependencies,
+        binders_below_readers,
+        barriers,
+        KeepsOrderAmong(_IMPORTS, Reason.IMPORT_ORDER),
+        KeepsOrderAmong(registers, Reason.REGISTRATION_ORDER),
+        # an import runs a module: it never passes a call, such as `pytest.importorskip` above it
+        KeepsOrderAmong(_CALLS_AT_IMPORT | _IMPORTS, Reason.CALL_ORDER),
+        NeverMovesUp(_GIVEN_MODULE_NAME, Reason.OWN_MODULE),
+    )
+    if kind is BodyKind.MODULE:
+        return rules
+    return (*rules, KeepsOrderAmong(IS_FIELD, Reason.FIELD_ORDER), EnumHooksFirst(IS_FIELD))
 
 
 def head_first(body: Body) -> Iterator[Constraint]:
     """The docstring and the imports of `__future__` before every part after them."""
     for index, part in enumerate(body.parts):
-        member = part.member
-        if member is not None and (member.statement is Statement.DOCSTRING or member.name == "__future__"):
+        if _fits(_HEAD, part):
             yield from (Constraint(index, later, Reason.HEAD) for later in range(index + 1, len(body.parts)))
 
 
-def needed_at_import(body: Body) -> Iterator[Constraint]:
-    """A unit that defines a name before a unit that needs it at import."""
-    return (Constraint(before, after, Reason.NEEDED_AT_IMPORT) for before, after in sorted(body.needs))
+def import_dependencies(body: Body) -> Iterator[Constraint]:
+    """A part that defines a name before a part that depends on it at import."""
+    return (Constraint(before, after, Reason.IMPORT_DEPENDENCY) for before, after in sorted(body.dependencies))
 
 
 def binders_below_readers(body: Body) -> Iterator[Constraint]:
-    """A unit that binds a name after a unit that reads the name at import as the scopes around know it."""
+    """A part that binds a name after a part that reads the name at import as the scopes around know it."""
     return (Constraint(reader, binder, Reason.SHADOWS) for reader, binder in sorted(body.shadows))
 
 
 def barriers(body: Body) -> Iterator[Constraint]:
-    """A section and a unit that stays keep their place: every part between two of them stays between them."""
-    stays = [index for index, part in enumerate(body.parts) if part.member is None]
+    """A barrier keeps its place: every part between two barriers stays between them."""
+    stays = [index for index, part in enumerate(body.parts) if isinstance(part.holds, Barrier)]
 
     for barrier in stays:
         previous = max((other for other in stays if other < barrier), default=-1)
@@ -127,6 +152,6 @@ def barriers(body: Body) -> Iterator[Constraint]:
         yield from (Constraint(barrier, index, Reason.BARRIER) for index in range(barrier + 1, last + 1))
 
 
-def _fits(condition: Condition, member: Member | None) -> bool:
-    """Whether a part is a member that fits; a barrier fits nothing."""
-    return member is not None and condition.fits(member)
+def _fits(condition: Condition, part: Part) -> bool:
+    """Whether a part is a member that matches; a barrier matches nothing."""
+    return isinstance(part.holds, Member) and condition.matches(part.holds)

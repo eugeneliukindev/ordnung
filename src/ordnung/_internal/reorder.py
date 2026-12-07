@@ -1,4 +1,4 @@
-"""The core: one file in, the same file with its members in order out."""
+"""One file reordered: the source in, the same source with its members in order out."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Self
 
 from ordnung._internal.domain.conditions import DecoratedOutside
 from ordnung._internal.domain.planner import Planner
-from ordnung._internal.source.comments import Pragma, names_code_of_ordnung, parse_pragma
+from ordnung._internal.source.comments import Pragma, has_ordnung_code, parse_pragma
 from ordnung._internal.source.file import SourceFile
 
 if TYPE_CHECKING:
@@ -29,7 +29,7 @@ class Mistake(Enum):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Settings:
-    """How to order a file: the order of its module and the orders of its classes, and what they give way to."""
+    """How to order a file: its module order, its class orders, and what they give way to."""
 
     module_order: Order
     class_orders: ClassOrders
@@ -51,7 +51,7 @@ class CommentMistake:
 
 
 @dataclass(frozen=True, slots=True)
-class Reordered:
+class ReorderResult:
     """The file in order, the members that moved to put it in order, and where each member goes."""
 
     source: bytes
@@ -73,17 +73,17 @@ class Reordered:
         return cls(source, moves, tuple(placements), tuple(comment_mistakes))
 
 
-def reorder(source: bytes, settings: Settings) -> Reordered:
+def reorder(source: bytes, settings: Settings) -> ReorderResult:
     """Put the members of a module and of each of its classes in the order of the settings.
 
     Raises `SourceError` for a source `ast` cannot read, and `UnexpectedChangeError` when a bug of ordnung changed more
     than the order of the members.
     """
     source_file, plans = _planned(source, settings)
-    written = source_file.write([plan.arrangement for plan in plans], groups=[plan.groups for plan in plans])
+    output = source_file.write(plans)
 
     mistakes = [*_unknown_pragmas(source_file), *_noqas_keeping_nothing(source_file, plans, settings)]
-    return Reordered.from_plans(written, plans, comment_mistakes=sorted(mistakes, key=lambda found: found.line))
+    return ReorderResult.from_plans(output, plans, comment_mistakes=sorted(mistakes, key=lambda found: found.line))
 
 
 def _planned(source: bytes, settings: Settings) -> tuple[SourceFile, list[Plan]]:
@@ -93,7 +93,7 @@ def _planned(source: bytes, settings: Settings) -> tuple[SourceFile, list[Plan]]
         source,
         section_comments=settings.section_comments,
         target_version=settings.target_version,
-        registers=registers.fits,
+        registers=registers,
     )
 
     planner = Planner(module_order=settings.module_order, class_orders=settings.class_orders, registers=registers)
@@ -118,7 +118,7 @@ def _noqas_keeping_nothing(
     """Each noqa naming a code of ordnung that keeps nothing: without it, the same members would move."""
     moves = _moves_of(plans)
     for comment in source_file.comments:
-        if not names_code_of_ordnung(comment.text):
+        if not has_ordnung_code(comment.text):
             continue
 
         _, plans_without = _planned(source_file.without(comment), settings)
@@ -129,4 +129,4 @@ def _noqas_keeping_nothing(
 
 
 def _moves_of(plans: Sequence[Plan]) -> set[tuple[int, int, str]]:
-    return {(move.line, move.column, move.name) for plan in plans for move in plan.moves}
+    return {(move.line, move.column, move.member.name) for plan in plans for move in plan.moves}

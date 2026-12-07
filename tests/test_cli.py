@@ -10,12 +10,12 @@ from click.testing import CliRunner, Result
 
 from ordnung import __version__
 from ordnung._internal.cli.commands import commands, main
-from ordnung._internal.core.reorder import reorder
+from ordnung._internal.reorder import reorder
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from ordnung._internal.core.reorder import Reordered, Settings
+    from ordnung._internal.reorder import ReorderResult, Settings
 
 OUT_OF_ORDER = "def run():\n    pass\n\n\nLIMIT = 1\n"
 IN_ORDER = "LIMIT = 1\n\n\ndef run():\n    pass\n"
@@ -405,11 +405,11 @@ def test_file_in_order_is_not_read_again(project: Path, monkeypatch: pytest.Monk
     _run("check")
     read: list[bytes] = []
 
-    def counted(source: bytes, settings: Settings) -> Reordered:
+    def counted(source: bytes, settings: Settings) -> ReorderResult:
         read.append(source)
         return reorder(source, settings)
 
-    monkeypatch.setattr("ordnung._internal.app.run.reorder", counted)
+    monkeypatch.setattr("ordnung._internal.run.reorder", counted)
 
     result = _run("check")
 
@@ -468,7 +468,7 @@ def test_bug_is_reported_with_exit_code_2(
     def broken(*_: object) -> object:
         raise RuntimeError
 
-    monkeypatch.setattr("ordnung._internal.app.run.reorder", broken)
+    monkeypatch.setattr("ordnung._internal.run.reorder", broken)
     monkeypatch.setattr(sys, "argv", ["ordnung", "check", str(project / "app.py")])
 
     with pytest.raises(SystemExit) as stopped:

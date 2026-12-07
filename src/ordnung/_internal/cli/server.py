@@ -13,17 +13,14 @@ from lsprotocol import types
 from pygls.lsp.server import LanguageServer
 
 from ordnung import __version__
-from ordnung._internal.app.run import Run, Selection
+from ordnung._internal.adapters.cache import NoCache
+from ordnung._internal.adapters.formatters import FormatterName
 from ordnung._internal.cli.report import Violation, violations_in
-from ordnung._internal.config.files import ConfigError, ConfigFiles
-from ordnung._internal.core.reorder import reorder
-from ordnung._internal.outside.cache import NoCache
-from ordnung._internal.source.file import SourceError
+from ordnung._internal.config.loader import ConfigError, ConfigFiles
+from ordnung._internal.run import FileResult, Run
 
 if TYPE_CHECKING:
     from pygls.workspace import TextDocument
-
-    from ordnung._internal.core.reorder import Reordered, Settings
 
 _FIX_ALL = "source.fixAll.ordnung"
 
@@ -42,8 +39,8 @@ def _check(
     changed: types.DidOpenTextDocumentParams | types.DidChangeTextDocumentParams | types.DidSaveTextDocumentParams,
 ) -> None:
     document = _SERVER.workspace.get_text_document(changed.text_document.uri)
-    reordered = _reordered(document)
-    violations = [] if reordered is None else violations_in(document.uri, document.source.encode(), reordered)
+    file_result = _file_result(document)
+    violations = [] if file_result is None else violations_in(document.uri, file_result.source, file_result.reordered)
     diagnostics = [_diagnostic(violation, document.source) for violation in violations]
     _SERVER.text_document_publish_diagnostics(types.PublishDiagnosticsParams(uri=document.uri, diagnostics=diagnostics))
 
@@ -79,45 +76,31 @@ def _actions(request: types.CodeActionParams) -> list[types.CodeAction]:
 
 def _edits(document: TextDocument) -> list[types.TextEdit]:
     """The document put in order, as one edit of all of it; none when it is in order already."""
-    reordered = _reordered(document)
-    if reordered is None or not reordered.moves:
+    file_result = _file_result(document)
+    if file_result is None or not file_result.changed:
         return []
 
     start = types.Position(line=0, character=0)
     end = types.Position(line=len(document.source.splitlines()), character=0)
-    return [types.TextEdit(range=types.Range(start=start, end=end), new_text=reordered.source.decode())]
+    return [types.TextEdit(range=types.Range(start=start, end=end), new_text=file_result.output.decode())]
 
 
-def _reordered(document: TextDocument) -> Reordered | None:
+def _file_result(document: TextDocument) -> FileResult | None:
     """The document reordered by the config of its path; `None` for one the config excludes or `ast` cannot read.
 
     A config ordnung cannot take is shown to the user, and the document gets nothing.
     """
+    path = Path(document.path or document.uri)
+    # the formatter of the config is left to the editor, which formats on its own
+    run = Run(config_files=ConfigFiles(None), formatter=FormatterName.NONE, cache=NoCache())
+    # shortcut: the text of the editor as UTF-8, whatever coding a comment of the file names; read the coding if it matters
     try:
-        settings = _settings_of(Path(document.path or document.uri))
+        outcomes = [] if run.excludes(path) else run.reorder([(path, document.source.encode())])
     except ConfigError as error:
         _SERVER.window_show_message(types.ShowMessageParams(type=types.MessageType.Error, message=str(error)))
         return None
-    if settings is None:
-        return None
 
-    # shortcut: the text of the editor as UTF-8, whatever coding a comment of the file names; read the coding if it matters
-    try:
-        return reorder(document.source.encode(), settings)
-    except SourceError:
-        return None
-
-
-def _settings_of(path: Path) -> Settings | None:
-    """What the core orders a document by, by the config of its path; `None` when the config excludes it.
-
-    Raises `ConfigError` for a config ordnung cannot take.
-    """
-    config_files = ConfigFiles(None)
-    selection = Selection(paths=(path,), exclude=(), extend_exclude=(), force_exclude=True)
-    if not Run(config_files, formatter=None, cache=NoCache()).files(selection):
-        return None
-    return config_files.find(path).for_file(path).build()
+    return next((outcome for outcome in outcomes if isinstance(outcome, FileResult)), None)
 
 
 def _diagnostic(violation: Violation, source: str) -> types.Diagnostic:

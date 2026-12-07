@@ -11,6 +11,7 @@ from typing import Any, override
 import click
 
 from ordnung import __version__
+from ordnung._internal.adapters.formatters import FormatterName, FormatterNotFoundError
 from ordnung._internal.cli.files import CommandFiles
 from ordnung._internal.cli.report import (
     RULES,
@@ -22,10 +23,9 @@ from ordnung._internal.cli.report import (
     render_statistics,
     render_violations,
     shown,
-    violations_of,
+    violations_in_files,
 )
-from ordnung._internal.config.files import ConfigError
-from ordnung._internal.outside.formatters import FormatterName, FormatterNotFoundError
+from ordnung._internal.config.loader import ConfigError
 
 _ISSUES = "https://github.com/eugeneliukindev/ordnung/issues"
 
@@ -53,7 +53,7 @@ class CheckMode(StrEnum):
     DIFF = "diff"
 
     @classmethod
-    def of(cls, *, fix: bool, diff: bool) -> CheckMode:
+    def from_flags(cls, *, fix: bool, diff: bool) -> CheckMode:
         """The mode of the flags of `check`: `--diff` wins over `--fix`, as it changes nothing."""
         if diff:
             return cls.DIFF
@@ -148,16 +148,16 @@ def check(  # noqa: WPS211, WPS216, WPS231 - the options of click, a branch for 
 ) -> None:
     """Report the members out of order; with --fix, reorder them."""
     files = CommandFiles(**shared)
-    if files.shown_instead():
+    if files.show_instead():
         return
 
-    mode = CheckMode.of(fix=fix, diff=diff)
-    reordered = files.reorder()
-    violations = violations_of(reordered.files)
+    mode = CheckMode.from_flags(fix=fix, diff=diff)
+    file_results = files.reorder()
+    violations = violations_in_files(file_results.files)
     if mode is CheckMode.DIFF:
-        click.echo(render_diff(reordered.changed), nl=False)
+        click.echo(render_diff(file_results.changed), nl=False)
     elif mode is CheckMode.FIX:
-        files.write(reordered)
+        files.write(file_results)
 
     if statistics:
         click.echo(render_statistics(violations), nl=False)
@@ -166,9 +166,9 @@ def check(  # noqa: WPS211, WPS216, WPS231 - the options of click, a branch for 
 
     # under --fix what it fixes is no longer left: the fix itself is told, when asked, and a mistake of a comment
     unfixable = any(not violation.fixable for violation in violations)
-    fixed_and_told = exit_non_zero_on_fix and bool(reordered.changed)
+    fixed_and_told = exit_non_zero_on_fix and bool(file_results.changed)
     left = fixed_and_told or unfixable if mode is CheckMode.FIX else bool(violations)
-    sys.exit(_exit_code(errors=reordered.errors, left=left))
+    sys.exit(_exit_code(errors=file_results.errors, left=left))
 
 
 @commands.command(name="format", params=_shared_parameters())
@@ -182,26 +182,26 @@ def format_(
 ) -> None:
     """Reorder the files and report how many changed."""
     files = CommandFiles(**shared)
-    if files.shown_instead():
+    if files.show_instead():
         return
 
-    mode = FormatMode.of(check=check_only, diff=diff)
-    reordered = files.reorder()
+    mode = FormatMode.from_flags(check=check_only, diff=diff)
+    file_results = files.reorder()
     if mode is FormatMode.DIFF:
-        click.echo(render_diff(reordered.changed), nl=False)
+        click.echo(render_diff(file_results.changed), nl=False)
     elif mode is FormatMode.CHECK:
-        click.echo("".join(f"Would reformat: {shown(changed.path)}\n" for changed in reordered.changed), nl=False)
+        click.echo("".join(f"Would reformat: {shown(changed.path)}\n" for changed in file_results.changed), nl=False)
     else:
-        files.write(reordered)
+        files.write(file_results)
 
     if not files.quiet and files.stdin_filename is None:
-        changed = len(reordered.changed)
-        summary = render_format_summary(changed, len(reordered.files) - changed, mode)
+        changed = len(file_results.changed)
+        summary = render_format_summary(changed, len(file_results.files) - changed, mode)
         # under --diff stdout holds the patch alone
         click.echo(summary, nl=False, err=mode is FormatMode.DIFF)
 
-    left = mode is not FormatMode.WRITE and bool(reordered.changed)
-    sys.exit(_exit_code(errors=reordered.errors, left=left))
+    left = mode is not FormatMode.WRITE and bool(file_results.changed)
+    sys.exit(_exit_code(errors=file_results.errors, left=left))
 
 
 @commands.command()
@@ -215,11 +215,11 @@ def groups(path: Path, config: Path | None) -> None:
     """Show the group of each member of a file, and why a member stays where its group does not put it."""
     files = CommandFiles(paths=(path,), config=config, formatter=FormatterName.NONE, cache=False)
 
-    reordered = files.reorder()
-    if reordered.errors:
+    file_results = files.reorder()
+    if file_results.errors:
         sys.exit(ExitCode.ERROR)
-    reordered_file = reordered.files[0]
-    click.echo(render_groups(reordered_file.path, reordered_file.source, reordered_file.reordered.placements), nl=False)
+    file_result = file_results.files[0]
+    click.echo(render_groups(file_result.path, file_result.source, file_result.reordered.placements), nl=False)
 
 
 @commands.command()

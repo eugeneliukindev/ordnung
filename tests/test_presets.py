@@ -10,10 +10,10 @@ from pathlib import Path
 import msgspec
 import pytest
 
-from ordnung._internal.config.files import read_config_file
+from ordnung._internal.config.loader import read_config_file
 from ordnung._internal.config.presets import builtin_order_of, preset_of
 from ordnung._internal.config.schema import BuiltinOrder, ClassOrderTable, GroupTable, Preset, SettingsTable
-from ordnung._internal.core.reorder import reorder
+from ordnung._internal.reorder import reorder
 
 PRESETS = Path(__file__).parent.parent / "docs" / "presets.md"
 SOME_CLASSES = Path(__file__).parent.parent / "docs" / "guide" / "some-classes.md"
@@ -104,7 +104,7 @@ def test_preset_puts_class_in_order_its_linter_takes(tmp_path: Path, preset: Pre
     config.write_text(f'preset = "{preset}"\n')
     module = tmp_path / "account.py"
 
-    module.write_bytes(reorder(SHUFFLED.encode(), read_config_file(config).builder.build()).source)
+    module.write_bytes(reorder(SHUFFLED.encode(), read_config_file(config).settings.build()).source)
 
     assert (_found(module, code), _found(tmp_path / "shuffled.py", code, SHUFFLED)) == ("", code)
 

@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, cast
 
 import msgspec
 
-from ordnung._internal.config.builder import SettingsBuilder
+from ordnung._internal.adapters.discovery import FileFinder, path_from_root
+from ordnung._internal.config.builder import FileSettings
 from ordnung._internal.config.schema import GroupTable, SettingsTable
-from ordnung._internal.outside.files import path_from_root
 from ordnung._internal.source.file import TargetVersion
 
 if TYPE_CHECKING:
@@ -41,9 +41,9 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ConfigFile:
-    """A file of the config: its settings, and where they come from."""
+    """A config file: its settings, and where they come from."""
 
-    builder: SettingsBuilder
+    settings: FileSettings
     # the directory the patterns of `exclude` and of the overrides start from
     root: Path
     # the file read; `None` for the defaults
@@ -52,15 +52,23 @@ class ConfigFile:
     @property
     def table(self) -> SettingsTable:
         """The settings of the config, its preset laid in."""
-        return self.builder.table
+        return self.settings.table
 
-    def for_file(self, path: Path) -> SettingsBuilder:
+    def for_file(self, path: Path) -> FileSettings:
         """The settings of a file: those of the config, with each override whose patterns match the file over them."""
-        return self.builder.for_file(path_from_root(path, self.root))
+        return self.settings.for_file(path_from_root(path, self.root))
+
+    def file_finder(self, *, exclude: tuple[str, ...], extend_exclude: tuple[str, ...]) -> FileFinder:
+        """The finder of the files under the config, with the patterns of a run over its own.
+
+        `exclude`, when given, stands in place of the patterns of the config; `extend_exclude` adds to them.
+        """
+        patterns = (*(exclude or self.table.exclude), *self.table.extend_exclude, *extend_exclude)
+        return FileFinder(patterns, root=self.root, gitignore=self.table.respect_gitignore)
 
 
 class ConfigFiles:
-    """The file of the config of each file: the nearest up the directories, or the one given for all."""
+    """Each file's config file: the nearest one up the directories, or the one given for all."""
 
     __slots__ = ("_found", "_given")
 
@@ -94,11 +102,11 @@ class ConfigFiles:
         The defaults take the target version of a `pyproject.toml` on the way, which has no config of ordnung.
         """
         if directory.parent == directory:
-            return ConfigFile(builder=SettingsBuilder(SettingsTable()), root=Path.cwd(), source=None)
+            return ConfigFile(settings=FileSettings(SettingsTable()), root=Path.cwd(), source=None)
 
         above = self._load_config_in(directory.parent)
         requires = _read_requires_python(directory / _PYPROJECT) if above.source is None else None
-        return above if requires is None else _with_target_of(above, requires)
+        return above if requires is None else _with_target(above, requires)
 
 
 def read_config_file(path: Path) -> ConfigFile:
@@ -106,11 +114,11 @@ def read_config_file(path: Path) -> ConfigFile:
 
     Raises `ConfigError` when the file is no config ordnung can take.
     """
-    builder = _read(path)
-    if builder is None:
+    settings = _read(path)
+    if settings is None:
         raise ConfigError(path=path, key="tool.ordnung", reason="the file has no table [tool.ordnung]")
 
-    return ConfigFile(builder=builder, root=path.absolute().parent, source=path)
+    return ConfigFile(settings=settings, root=path.absolute().parent, source=path)
 
 
 def _read_document(path: Path) -> Document:
@@ -166,14 +174,14 @@ def _parse_target_version(requires: str) -> TargetVersion:
 def _read_in(directory: Path) -> ConfigFile | None:
     for name in _NAMES:
         path = directory / name
-        builder = _read(path) if path.is_file() else None
-        if builder is not None:
-            return ConfigFile(builder=builder, root=directory, source=path)
+        settings = _read(path) if path.is_file() else None
+        if settings is not None:
+            return ConfigFile(settings=settings, root=directory, source=path)
 
     return None
 
 
-def _read(path: Path) -> SettingsBuilder | None:
+def _read(path: Path) -> FileSettings | None:
     """The settings of a file of the config; `None` for a `pyproject.toml` with no `[tool.ordnung]`."""
     document = _read_document(path)
     written: object = _table_in(document, "tool").get("ordnung") if path.name == _PYPROJECT else document
@@ -186,26 +194,26 @@ def _read(path: Path) -> SettingsBuilder | None:
     except msgspec.ValidationError as error:
         raise _config_error(path, prefix, written, error) from error
 
-    builder = SettingsBuilder(written_table)
-    mistake = builder.mistake()
+    settings = FileSettings(written_table)
+    mistake = settings.mistake()
     if mistake is not None:
         raise ConfigError(path=path, key=f"{prefix}{mistake.key}", reason=mistake.reason)
 
     # msgspec took it: a table
     if "target-version" in cast("Document", written):
-        return builder
+        return settings
     requires = (
         _requires_in(document, path) if path.name == _PYPROJECT else _read_requires_python(path.parent / _PYPROJECT)
     )
     if requires is None:
-        return builder
-    return SettingsBuilder(msgspec.structs.replace(written_table, target_version=_parse_target_version(requires)))
+        return settings
+    return FileSettings(msgspec.structs.replace(written_table, target_version=_parse_target_version(requires)))
 
 
-def _with_target_of(config_file: ConfigFile, requires: str) -> ConfigFile:
+def _with_target(config_file: ConfigFile, requires: str) -> ConfigFile:
     """The defaults with the target version of a `pyproject.toml` that has no config of ordnung."""
     table = msgspec.structs.replace(config_file.table, target_version=_parse_target_version(requires))
-    return replace(config_file, builder=SettingsBuilder(table))
+    return replace(config_file, settings=FileSettings(table))
 
 
 def _config_error(path: Path, prefix: str, written: object, error: msgspec.ValidationError) -> ConfigError:

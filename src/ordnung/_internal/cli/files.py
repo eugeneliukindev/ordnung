@@ -10,28 +10,28 @@ import click
 import msgspec
 
 from ordnung import __version__
-from ordnung._internal.app.run import FileError, ReorderedFile, Run, Selection
+from ordnung._internal.adapters.cache import Cache, NoCache
 from ordnung._internal.cli.report import shown
-from ordnung._internal.config.files import ConfigFiles
-from ordnung._internal.outside.cache import Cache, NoCache
+from ordnung._internal.config.loader import ConfigFiles
+from ordnung._internal.run import FileError, FileResult, Run, Selection
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from ordnung._internal.outside.formatters import FormatterName
+    from ordnung._internal.adapters.formatters import FormatterName
 
 
 @dataclass(frozen=True, slots=True)
-class ReorderedFiles:
+class FileResults:
     """The files a command reordered, and how many it could not."""
 
-    files: list[ReorderedFile]
+    files: list[FileResult]
     errors: int
 
     @property
-    def changed(self) -> list[ReorderedFile]:
+    def changed(self) -> list[FileResult]:
         """The files reordering changed."""
-        return [reordered_file for reordered_file in self.files if reordered_file.changed]
+        return [file_result for file_result in self.files if file_result.changed]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -57,7 +57,7 @@ class CommandFiles:
     verbose: bool = False
     cache: bool = True
 
-    def shown_instead(self) -> bool:
+    def show_instead(self) -> bool:
         """Print the settings of a file or the files to read, when asked to; whether it printed either."""
         if self.show_settings is not None:
             found = ConfigFiles(self.config).find(self.show_settings)
@@ -69,42 +69,44 @@ class CommandFiles:
             return True
 
         if self.show_files:
-            files = Run(ConfigFiles(self.config), formatter=None, cache=NoCache()).files(self._selection())
+            files = Run(config_files=ConfigFiles(self.config), formatter=None, cache=NoCache()).find_files(
+                self._selection()
+            )
             click.echo("".join(f"{shown(path)}\n" for path in files), nl=False)
             return True
 
         return False
 
-    def reorder(self) -> ReorderedFiles:
+    def reorder(self) -> FileResults:
         """Read the files, or stdin, and reorder each by its own config; a file that cannot be is told on stderr."""
         cache = Cache(__version__) if self.cache else NoCache()
-        run = Run(ConfigFiles(self.config), formatter=self.formatter, cache=cache)
+        run = Run(config_files=ConfigFiles(self.config), formatter=self.formatter, cache=cache)
         if self.stdin_filename is None:
-            sources = [(path, path.read_bytes()) for path in run.files(self._selection())]
+            sources = [(path, path.read_bytes()) for path in run.find_files(self._selection())]
         else:
             sources = [(self.stdin_filename, sys.stdin.buffer.read())]
 
-        files: list[ReorderedFile] = []
+        files: list[FileResult] = []
         for outcome in run.reorder(sources):
             if self.verbose:
                 click.echo(f"Reading {shown(outcome.path)}", err=True)
 
-            if isinstance(outcome, ReorderedFile):
+            if isinstance(outcome, FileResult):
                 files.append(outcome)
             else:
                 _echo_error(outcome)
 
-        return ReorderedFiles(files, errors=len(sources) - len(files))
+        return FileResults(files, errors=len(sources) - len(files))
 
-    def write(self, reordered: ReorderedFiles) -> None:
+    def write(self, file_results: FileResults) -> None:
         """Write the files that changed; from stdin, write the code to stdout, changed or not."""
         if self.stdin_filename is not None:
-            for reordered_file in reordered.files:
-                click.echo(reordered_file.output, nl=False)
+            for file_result in file_results.files:
+                click.echo(file_result.output, nl=False)
             return
 
-        for reordered_file in reordered.changed:
-            reordered_file.path.write_bytes(reordered_file.output)
+        for file_result in file_results.changed:
+            file_result.path.write_bytes(file_result.output)
 
     def _selection(self) -> Selection:
         return Selection(

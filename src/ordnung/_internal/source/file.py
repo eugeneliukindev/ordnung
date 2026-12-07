@@ -9,18 +9,19 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Self, override
 
-from ordnung._internal.domain.body import Body, Owner, Part
-from ordnung._internal.source.code_parts import CodePart, Line, Stretch, cut, join
+from ordnung._internal.domain.body import Barrier, Body, Owner, Part
+from ordnung._internal.source.code_parts import CodePart, Line, Span, join, split
 from ordnung._internal.source.comments import skips_file
 from ordnung._internal.source.lines import SourceLines, StatementLines, first_line
 from ordnung._internal.source.members import MemberReader, bound_names
-from ordnung._internal.source.names import needs, reads, shadows
+from ordnung._internal.source.names import PartReads
 from ordnung._internal.source.scopes import Scopes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Iterator, Sequence
 
-    from ordnung._internal.domain.member import Member
+    from ordnung._internal.domain.conditions import Condition
+    from ordnung._internal.domain.planner import Plan
     from ordnung._internal.source.code_parts import CodeSection, SectionComments
     from ordnung._internal.source.lines import Comment
     from ordnung._internal.source.scopes import Scope
@@ -88,11 +89,11 @@ class SourceFile:
         *,
         section_comments: SectionComments,
         target_version: TargetVersion,
-        registers: Callable[[Member], bool],
+        registers: Condition,
     ) -> Self:
         """Read the bodies and the comments of a module; none of a file under `# ordnung: skip-file`.
 
-        `registers` tells a function whose decorator may read its signature as it registers it.
+        `registers` matches a function whose decorator may read its signature as it registers it.
         Raises `SourceError` for a source `ast` cannot read.
         """
         if skips_file(source):
@@ -113,36 +114,32 @@ class SourceFile:
         """The source with one of its `comments` taken out of its line, as if it was never written."""
         if self._lines is None:  # pragma: no cover  # a source with comments is one read
             raise AssertionError(comment)
-        lines = [self._lines.text(number) for number in range(1, len(self._lines) + 1)]
-        line = lines[comment.line - 1]
-        end = line[len(line.rstrip(b"\r\n")) :]
-        lines[comment.line - 1] = line[: comment.column].rstrip() + end
-        return self._bom + b"".join(lines)
+        return self._bom + self._lines.without(comment)
 
-    def write(self, arrangements: Sequence[Sequence[int]], *, groups: Sequence[Sequence[int | None]]) -> bytes:
-        """The source with the parts of each body in its arrangement: indices of its `parts`, one for each of `bodies`.
+    def write(self, plans: Sequence[Plan]) -> bytes:
+        """The source with the parts of each body in the permutation of its plan, one plan for each of `bodies`.
 
         Raises `UnexpectedChangeError` when the module written holds more than its parts moved: a bug of ordnung.
         """
-        if self._lines is None or all(list(arrangement) == sorted(arrangement) for arrangement in arrangements):
+        if self._lines is None or all(list(plan.permutation) == sorted(plan.permutation) for plan in plans):
             return self._source
 
-        writer = _Writer(self._lines, self._read, arrangements, groups)
-        written = self._bom + b"".join(writer.lines_of(1, len(self._lines)))
-        if not self._source.endswith((b"\n", b"\r")) and written.endswith(self._lines.newline):
-            written = written.removesuffix(self._lines.newline)
+        writer = _Writer(self._lines, self._read, plans)
+        output = self._bom + b"".join(writer.lines_of(1, len(self._lines)))
+        if not self._source.endswith((b"\n", b"\r")) and output.endswith(self._lines.newline):
+            output = output.removesuffix(self._lines.newline)
 
-        if _code_lines(written.removeprefix(self._bom)) != _code_lines(
+        if _code_lines(output.removeprefix(self._bom)) != _code_lines(
             self._source.removeprefix(self._bom)
         ):  # pragma: no cover  # a bug
             raise UnexpectedChangeError
-        ast.parse(written)
-        return written
+        ast.parse(output)
+        return output
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _ReadBody:
-    """A body read, with the parts it was cut into and the lines they take, which writing it needs."""
+    """A body read, with the parts it was split into and the lines they take, which writing it needs."""
 
     body: Body
     code_parts: list[CodePart | CodeSection]
@@ -164,7 +161,7 @@ class _Reader:
         *,
         section_comments: SectionComments,
         eager_annotations: bool,
-        registers: Callable[[Member], bool],
+        registers: Condition,
     ) -> None:
         self._lines = lines
         self._statement_lines = StatementLines(lines)
@@ -203,72 +200,60 @@ class _Reader:
         around = scope.parent
         if around is None:  # pragma: no cover  # a class is inside a module at least
             raise AssertionError(node)
-        owner = Owner(name=name, line=node.lineno, member=self._member_reader(around, frozenset()).read((node,)))
+        owner = Owner(name=name, line=node.lineno, member=self._member_reader(around, frozenset()).member_of((node,)))
         return self._body(node.body, header_end, owner=owner, scope=scope)
 
     def _body(self, statements: Sequence[ast.stmt], above: int, *, owner: Owner | None, scope: Scope) -> _ReadBody:
         """A body read from its statements; the lines after line `above` and before them go with the first."""
-        stretches = self._stretches(statements, above)
-        code_parts = cut(stretches, section_comments=self._section_comments)
-        reader = self._member_reader(
-            scope, frozenset(name for stretch in stretches for name in bound_names(stretch.written))
+        spans = self._spans(statements, above)
+        code_parts = split(spans, section_comments=self._section_comments)
+        reader = self._member_reader(scope, frozenset(name for span in spans for name in bound_names(span.statements)))
+        part_reads = PartReads(
+            code_parts,
+            scope,
+            self._scopes,
+            eager_annotations=self._eager_annotations,
+            registers=lambda function: self._registers.matches(reader.member_of((function,))),
         )
 
         body = Body(
             owner=owner,
             parts=tuple(_part_of(code_parts, index, reader) for index in range(len(code_parts))),
-            needs=frozenset(
-                needs(
-                    code_parts,
-                    scope,
-                    self._scopes,
-                    eager_annotations=self._eager_annotations,
-                    registers=lambda function: self._registers(reader.read((function,))),
-                )
-            ),
-            reads=frozenset(reads(code_parts, scope, self._scopes, receivers=_receivers(owner))),
-            shadows=frozenset(
-                shadows(
-                    code_parts,
-                    scope,
-                    self._scopes,
-                    eager_annotations=self._eager_annotations,
-                    registers=lambda function: self._registers(reader.read((function,))),
-                )
-            ),
+            dependencies=frozenset(part_reads.dependencies()),
+            reads=frozenset(part_reads.reads(_receivers(owner))),
+            shadows=frozenset(part_reads.shadows()),
         )
-        top = stretches[0].first - len(stretches[0].leading)
-        return _ReadBody(body=body, code_parts=code_parts, first=top, last=stretches[-1].last)
+        top = spans[0].first - len(spans[0].leading)
+        return _ReadBody(body=body, code_parts=code_parts, first=top, last=spans[-1].last)
 
-    def _stretches(self, statements: Sequence[ast.stmt], above: int) -> list[Stretch]:
+    def _spans(self, statements: Sequence[ast.stmt], above: int) -> list[Span]:
         """The statements of a body by the lines they take: those of a line together, as `a = 1; b = 2`."""
-        groups: list[list[ast.stmt]] = []
+        same_line: list[list[ast.stmt]] = []
         for statement in statements:
-            if groups and statement.lineno == groups[-1][-1].end_lineno:
-                groups[-1].append(statement)
+            if same_line and statement.lineno == same_line[-1][-1].end_lineno:
+                same_line[-1].append(statement)
             else:
-                groups.append([statement])
+                same_line.append([statement])
 
-        stretches: list[Stretch] = []
-        for group in groups:
-            written = tuple(group)
-            start = first_line(group[0])
-            last = self._statement_lines.last(group[-1])
+        spans: list[Span] = []
+        for on_lines in map(tuple, same_line):
+            start = first_line(on_lines[0])
+            last = self._statement_lines.last(on_lines[-1])
             leading = tuple(
                 Line(self._lines.text(line), None if self._lines.is_blank(line) else self._lines.comment(line))
                 for line in range(above + 1, start)
             )
-            stretches.append(
-                Stretch(
-                    written=written,
+            spans.append(
+                Span(
+                    statements=on_lines,
                     leading=leading,
                     first=start,
                     last=last,
-                    naming_comments=self._statement_lines.naming_comments(written),
+                    naming_comments=self._statement_lines.naming_comments(on_lines),
                 )
             )
             above = last
-        return stretches
+        return spans
 
     def _member_reader(self, scope: Scope, member_names: frozenset[str]) -> MemberReader:
         return MemberReader(
@@ -278,39 +263,38 @@ class _Reader:
 
 
 class _Writer:
-    """Writes the lines of a module, each body read in its arrangement, the bodies inside it in theirs."""
+    """Writes the lines of a module, each body read in its permutation, the bodies inside it in theirs."""
 
     __slots__ = ("_bodies", "_lines")
 
-    def __init__(
-        self,
-        lines: SourceLines,
-        read: Sequence[_ReadBody],
-        arrangements: Sequence[Sequence[int]],
-        groups: Sequence[Sequence[int | None]],
-    ) -> None:
+    def __init__(self, lines: SourceLines, read: Sequence[_ReadBody], plans: Sequence[Plan]) -> None:
         self._lines = lines
-        self._bodies = sorted(zip(read, arrangements, groups, strict=True), key=lambda layout: layout[0].first)
+        self._bodies = sorted(zip(read, plans, strict=True), key=lambda planned: planned[0].first)
 
     def lines_of(self, first: int, last: int, *, writing: _ReadBody | None = None) -> list[bytes]:
-        """The lines from `first` to `last`, each body among them written in its arrangement.
+        """The lines from `first` to `last`, each body among them written in its permutation.
 
         `writing` is the body these lines are a part of: written already, it is not written again.
         """
-        written: list[bytes] = []
+        output: list[bytes] = []
         line = first
-        for body, arrangement, body_groups in self._bodies:
+        for body, plan in self._bodies:
             if body is writing or body.first < line or body.last > last:
                 # the body written, before the lines asked, inside a body taken already, or past them
                 continue
-            written += [self._lines.text(number) for number in range(line, body.first)]
-            written += join(body.code_parts, arrangement, groups=body_groups, code_of=partial(self._lines_inside, body))
+            output += [self._lines.text(number) for number in range(line, body.first)]
+            output += join(
+                body.code_parts,
+                plan.permutation,
+                entry_indices=plan.entry_indices,
+                code_of=partial(self._lines_inside, body),
+            )
             line = body.last + 1
-        written += [self._lines.text(number) for number in range(line, last + 1)]
-        return written
+        output += [self._lines.text(number) for number in range(line, last + 1)]
+        return output
 
-    def _lines_inside(self, body: _ReadBody, stretch: Stretch) -> list[bytes]:
-        return self.lines_of(stretch.first, stretch.last, writing=body)
+    def _lines_inside(self, body: _ReadBody, span: Span) -> list[bytes]:
+        return self.lines_of(span.first, span.last, writing=body)
 
 
 def _parse(text: bytes) -> tuple[ast.Module, SourceLines]:
@@ -333,11 +317,11 @@ def _part_of(code_parts: Sequence[CodePart | CodeSection], index: int, reader: M
         # a section heads the part right below it
         below = code_parts[index + 1]
         line = below.first_statement.lineno if isinstance(below, CodePart) else 0
-        return Part(member=None, is_section=True, line=line, column=0)
+        return Part(holds=Barrier.SECTION, line=line, column=0)
 
     statement = code_part.first_statement
-    member = None if code_part.is_barrier else reader.read(code_part.stretches[0].written)
-    return Part(member=member, is_section=False, line=statement.lineno, column=statement.col_offset)
+    holds = Barrier.CODE if code_part.is_barrier else reader.member_of(code_part.spans[0].statements)
+    return Part(holds=holds, line=statement.lineno, column=statement.col_offset)
 
 
 def _receivers(owner: Owner | None) -> frozenset[str]:

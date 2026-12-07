@@ -23,7 +23,7 @@ class Condition(ABC):
     __slots__ = ()
 
     @abstractmethod
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         """Whether the member meets the condition."""
 
     def __and__(self, other: Condition) -> Condition:
@@ -42,7 +42,7 @@ class Anything(Condition):
     __slots__ = ()
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return True
 
 
@@ -55,7 +55,7 @@ class Is(Condition):
         self._statements = statements
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return member.statement in self._statements
 
 
@@ -68,7 +68,7 @@ class Visible(Condition):
         self._visibilities = visibilities
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return member.visibility in self._visibilities
 
 
@@ -78,7 +78,7 @@ class UpperCase(Condition):
     __slots__ = ()
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return member.name.strip("_").isupper()
 
 
@@ -91,7 +91,7 @@ class DecoratedOutside(Condition):
         self._patterns = _compiled(patterns)
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return any(self._patterns.match(decorator) is None for decorator in member.decorators)
 
 
@@ -101,7 +101,7 @@ class PassesModuleName(Condition):
     __slots__ = ()
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return member.passes_module_name
 
 
@@ -111,7 +111,7 @@ class Calls(Condition):
     __slots__ = ()
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return member.calls
 
 
@@ -121,7 +121,7 @@ class IsAsync(Condition):
     __slots__ = ()
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return member.is_async
 
 
@@ -131,7 +131,7 @@ class RefersToMember(Condition):
     __slots__ = ()
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return member.refers_to_member
 
 
@@ -141,7 +141,7 @@ class AssignmentsAreFields(Condition):
     __slots__ = ()
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return member.assignments_are_fields
 
 
@@ -154,7 +154,7 @@ class _Glob(Condition):
         self._patterns = _compiled(patterns)
 
     @override
-    def fits(self, member: Member) -> bool:
+    def matches(self, member: Member) -> bool:
         return any(self._patterns.match(name) is not None for name in self._matched_names(member))
 
     @abstractmethod
@@ -230,8 +230,8 @@ class _AllOf(Condition):
         self._second = second
 
     @override
-    def fits(self, member: Member) -> bool:
-        return self._first.fits(member) and self._second.fits(member)
+    def matches(self, member: Member) -> bool:
+        return self._first.matches(member) and self._second.matches(member)
 
 
 class _AnyOf(Condition):
@@ -242,8 +242,8 @@ class _AnyOf(Condition):
         self._second = second
 
     @override
-    def fits(self, member: Member) -> bool:
-        return self._first.fits(member) or self._second.fits(member)
+    def matches(self, member: Member) -> bool:
+        return self._first.matches(member) or self._second.matches(member)
 
 
 class _Not(Condition):
@@ -253,8 +253,8 @@ class _Not(Condition):
         self._condition = condition
 
     @override
-    def fits(self, member: Member) -> bool:
-        return not self._condition.fits(member)
+    def matches(self, member: Member) -> bool:
+        return not self._condition.matches(member)
 
 
 def _compiled(patterns: tuple[str, ...]) -> re.Pattern[str]:

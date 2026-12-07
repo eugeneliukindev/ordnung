@@ -37,10 +37,10 @@ def is_noqa(comment: str) -> bool:
     A noqa with the codes of other linters alone leaves the member to ordnung.
     """
     found = _NOQA.search(comment)
-    return found is not None and (found["codes"] is None or names_code_of_ordnung(comment))
+    return found is not None and (found["codes"] is None or has_ordnung_code(comment))
 
 
-def names_code_of_ordnung(comment: str) -> bool:
+def has_ordnung_code(comment: str) -> bool:
     """Whether a comment holds a noqa that names a code of ordnung among its codes, not a noqa alone."""
     found = _NOQA.search(comment)
     if found is None or found["codes"] is None:

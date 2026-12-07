@@ -9,24 +9,23 @@ from collections import Counter
 from dataclasses import dataclass
 from difflib import unified_diff
 from enum import StrEnum
-from functools import cache
 from itertools import groupby
 from operator import attrgetter, itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, assert_never
 
-from ordnung._internal.core.reorder import Mistake
-from ordnung._internal.domain.body import BodyKind
-from ordnung._internal.domain.planner import Barrier
+from ordnung._internal.domain.body import Barrier, BodyKind
+from ordnung._internal.domain.planner import GroupedMember
+from ordnung._internal.reorder import Mistake
 from ordnung._internal.source.comments import parse_pragma
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ordnung._internal.app.run import ReorderedFile
-    from ordnung._internal.core.reorder import CommentMistake, Reordered
     from ordnung._internal.domain.body import Owner
     from ordnung._internal.domain.planner import Hold, Move, Placement
+    from ordnung._internal.reorder import CommentMistake, ReorderResult
+    from ordnung._internal.run import FileResult
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -34,7 +33,7 @@ class Rule:
     """A code of a violation, what it means, and why it matters."""
 
     # the body whose members it finds out of order, or the mistake of a comment it finds
-    of: BodyKind | Mistake
+    finds: BodyKind | Mistake
     code: str
     summary: str
     # paragraphs parted by a blank line, each one line, wrapped as it is printed
@@ -43,28 +42,28 @@ class Rule:
 
 RULES = (
     Rule(
-        of=BodyKind.MODULE,
+        finds=BodyKind.MODULE,
         code="ORD001",
         summary="a member of a module out of order",
         explanation=(
             "A member of a module stands where the module order of the config does not put it.\n\n"
-            "`ordnung check --fix` or `ordnung format` moves it, unless a member it needs at import, a barrier or a "
+            "`ordnung check --fix` or `ordnung format` moves it, unless a member it depends on at import, a barrier or a "
             "chain such as the order of registrations keeps it: then it is no violation."
         ),
     ),
     Rule(
-        of=BodyKind.CLASS,
+        finds=BodyKind.CLASS,
         code="ORD002",
         summary="a member of a class out of order",
         explanation=(
             "A member of a class stands where the class order of the config, or the order of some classes that "
             "matches it, does not put it.\n\n"
-            "`ordnung check --fix` or `ordnung format` moves it, unless a member it needs as the class is made, a "
+            "`ordnung check --fix` or `ordnung format` moves it, unless a member it depends on as the class is made, a "
             "barrier or a chain such as the order of fields keeps it: then it is no violation."
         ),
     ),
     Rule(
-        of=Mistake.UNKNOWN_PRAGMA,
+        finds=Mistake.UNKNOWN_PRAGMA,
         code="ORD003",
         summary="a comment of ordnung with a word it does not know",
         explanation=(
@@ -75,7 +74,7 @@ RULES = (
         ),
     ),
     Rule(
-        of=Mistake.NOQA_KEEPS_NOTHING,
+        finds=Mistake.NOQA_KEEPS_NOTHING,
         code="ORD004",
         summary="a noqa of ordnung that keeps nothing in place",
         explanation=(
@@ -96,7 +95,7 @@ class FormatMode(StrEnum):
     DIFF = "diff"
 
     @classmethod
-    def of(cls, *, check: bool, diff: bool) -> FormatMode:
+    def from_flags(cls, *, check: bool, diff: bool) -> FormatMode:
         """The mode of the flags of `format`: `--diff` wins over `--check`, as it tells more."""
         if diff:
             return cls.DIFF
@@ -163,31 +162,32 @@ def render_violations(violations: Sequence[Violation], output_format: OutputForm
             assert_never(output_format)
 
 
-def rule_of(found: BodyKind | Mistake) -> Rule:
-    """The rule of the members of a body out of order, or of a mistake of a comment."""
-    return next(rule for rule in RULES if rule.of is found)
+def rule_for(found: BodyKind | Mistake) -> Rule:
+    """The rule that finds the members of a body out of order, or a mistake of a comment."""
+    return next(rule for rule in RULES if rule.finds is found)
 
 
-def violations_of(files: Sequence[ReorderedFile]) -> list[Violation]:
+def violations_in_files(files: Sequence[FileResult]) -> list[Violation]:
     """The violations of the files, by path, line and column."""
     violations = [
         violation
-        for reordered_file in files
-        for violation in violations_in(shown(reordered_file.path), reordered_file.source, reordered_file.reordered)
+        for file_result in files
+        for violation in violations_in(shown(file_result.path), file_result.source, file_result.reordered)
     ]
     return sorted(violations, key=attrgetter("path", "line", "column"))
 
 
-def violations_in(path: str, source: bytes, reordered: Reordered) -> list[Violation]:
+def violations_in(path: str, source: bytes, reordered: ReorderResult) -> list[Violation]:
     """The members out of order in a source, and the comments meant for ordnung that do not do what they say."""
+    lines = _text(source).splitlines()
     moved = [
         Violation(
             path=path,
             line=move.line,
             column=move.column,
-            code=rule_of(move.body_kind).code,
+            code=rule_for(move.body_kind).code,
             message=_moved(move),
-            text=source_line(source, move.line),
+            text=_line(lines, move.line),
             fixable=True,
         )
         for move in reordered.moves
@@ -197,9 +197,9 @@ def violations_in(path: str, source: bytes, reordered: Reordered) -> list[Violat
             path=path,
             line=mistake.line,
             column=mistake.column,
-            code=rule_of(mistake.mistake).code,
+            code=rule_for(mistake.mistake).code,
             message=_mistaken(mistake),
-            text=source_line(source, mistake.line),
+            text=_line(lines, mistake.line),
             fixable=False,
         )
         for mistake in reordered.comment_mistakes
@@ -207,15 +207,15 @@ def violations_in(path: str, source: bytes, reordered: Reordered) -> list[Violat
     return [*moved, *mistaken]
 
 
-def render_diff(files: Sequence[ReorderedFile]) -> str:
+def render_diff(files: Sequence[FileResult]) -> str:
     """The unified diff of each file, from its source to the code to write."""
     diffs: list[str] = []
-    for reordered_file in files:
-        path = shown(reordered_file.path)
+    for file_result in files:
+        path = shown(file_result.path)
         # by lines without their ends: a file of `\r\n` prints as the rest of the output
         lines = unified_diff(
-            _text(reordered_file.source).splitlines(),
-            _text(reordered_file.output).splitlines(),
+            _text(file_result.source).splitlines(),
+            _text(file_result.output).splitlines(),
             fromfile=path,
             tofile=path,
             lineterm="",
@@ -237,12 +237,6 @@ def shown(path: Path) -> str:
     return absolute.relative_to(Path.cwd()).as_posix() if absolute.is_relative_to(Path.cwd()) else path.as_posix()
 
 
-def source_line(source: bytes, number: int) -> str:
-    """A line of a source as text, from 1; empty past its end."""
-    lines = _lines(source)
-    return lines[number - 1] if number <= len(lines) else ""
-
-
 def render_statistics(violations: Sequence[Violation]) -> str:
     """The count of the violations of each code, most first, then by code."""
     counts = Counter(violation.code for violation in violations)
@@ -256,16 +250,16 @@ def render_groups(path: Path, source: bytes, placements: Sequence[Placement]) ->
 
     A barrier, which has no name, goes by its line of the source.
     """
-    names = [placement.name or source_line(source, placement.line).strip() for placement in placements]
+    names = _names(placements, source)
     widths = (
-        max((len(_group_name(placement.group)) for placement in placements), default=0),
+        max((len(_group_name(placement.member)) for placement in placements), default=0),
         max((len(name) for name in names), default=0),
     )
 
-    bodies = [(placement.owner, placement.order) for placement in placements]
+    bodies = [(placement.owner, placement.order_name) for placement in placements]
     lines = [shown(path)]
-    for (owner, order), rows in groupby(zip(bodies, placements, names, strict=True), key=itemgetter(0)):
-        lines.append(f"  {_body(owner, order)}")
+    for (owner, order_name), rows in groupby(zip(bodies, placements, names, strict=True), key=itemgetter(0)):
+        lines.append(f"  {_body_name(owner, order_name)}")
         lines += [_row(placement, name, widths) for _, placement, name in rows]
 
     return "".join(f"{line}\n" for line in lines)
@@ -273,10 +267,10 @@ def render_groups(path: Path, source: bytes, placements: Sequence[Placement]) ->
 
 def _moved(move: Move) -> str:
     """What is wrong with a member out of order, in a line."""
-    member = _mentioned(move.group, move.name)
-    if move.after is None or move.after_group is None:
+    member = _mentioned(move.member)
+    if move.after is None:
         return f"{member} must come first"
-    return f"{member} must come after {_mentioned(move.after_group, move.after)}"
+    return f"{member} must come after {_mentioned(move.after)}"
 
 
 def _mistaken(mistake: CommentMistake) -> str:
@@ -292,9 +286,9 @@ def _mistaken(mistake: CommentMistake) -> str:
             assert_never(mistake.mistake)
 
 
-def _mentioned(group: str, name: str) -> str:
+def _mentioned(member: GroupedMember) -> str:
     """A member as a message names it: a block with no name, such as `if TYPE_CHECKING:`, by its group alone."""
-    return f"{group} `{name}`" if name else f"the {group} block"
+    return f"{member.group} `{member.name}`" if member.name else f"the {member.group} block"
 
 
 def _place(violation: Violation) -> str:
@@ -334,39 +328,49 @@ def _row(placement: Placement, name: str, widths: tuple[int, int]) -> str:
     """A member in a line: its line, its group and its name in columns, and what holds it."""
     group_width, name_width = widths
 
-    line, group = str(placement.line).rjust(6), _group_name(placement.group).ljust(group_width)
+    line, group = str(placement.line).rjust(6), _group_name(placement.member).ljust(group_width)
     columns = f"{line}  {group}  {name.ljust(name_width)}"
     held = "" if placement.hold is None else _held(placement.hold)
     return f"{columns}  {held}".rstrip()
 
 
-def _body(owner: Owner | None, order: str | None) -> str:
+def _body_name(owner: Owner | None, order_name: str | None) -> str:
     if owner is None:
         return "module"
 
-    named = "" if order is None else f" (order {order})"
+    named = "" if order_name is None else f" (order {order_name})"
     return f"class {owner.name}{named}"
 
 
-def _group_name(group: str | Barrier) -> str:
-    return group if isinstance(group, str) else group.value
+def _names(placements: Sequence[Placement], source: bytes) -> list[str]:
+    """Each member by its name; a barrier, or a block with no name, by its line of the source."""
+    lines = _text(source).splitlines()
+    return [
+        placement.member.name
+        if isinstance(placement.member, GroupedMember) and placement.member.name
+        else _line(lines, placement.line).strip()
+        for placement in placements
+    ]
+
+
+def _group_name(member: GroupedMember | Barrier) -> str:
+    return member.group if isinstance(member, GroupedMember) else member.value
 
 
 def _held(hold: Hold) -> str:
-    match hold.after_group:
+    match hold.after:
         case Barrier.CODE:
             return f"kept after the barrier at line {hold.line}"
         case Barrier.SECTION:
             return f"kept below the section comment above line {hold.line}"
-        case group:
+        case member:
             reason = hold.reason.value
-            return f"kept after {group} `{hold.after}` at line {hold.line}: {reason}"
+            return f"kept after {member.group} `{member.name}` at line {hold.line}: {reason}"
 
 
-@cache
-def _lines(source: bytes) -> tuple[str, ...]:
-    """The lines of a source as text, read once for all the violations of a file."""
-    return tuple(_text(source).splitlines())
+def _line(lines: Sequence[str], number: int) -> str:
+    """A line of a source as text, from 1; empty past its end."""
+    return lines[number - 1] if number <= len(lines) else ""
 
 
 def _text(source: bytes) -> str:

@@ -12,7 +12,7 @@ from typing import Self
 
 import msgspec
 
-from ordnung._internal.outside.files import path_from_root
+from ordnung._internal.adapters.discovery import path_from_root
 
 _DIRECTORY = ".ordnung_cache"
 _IGNORE_ALL = "# made by ordnung, which reads it again on the next run\n*\n"
@@ -30,7 +30,7 @@ class FileState:
     digest: str
 
     @classmethod
-    def of(cls, root: Path, path: Path, *, settings: bytes, source: bytes) -> Self:
+    def from_source(cls, root: Path, path: Path, *, settings: bytes, source: bytes) -> Self:
         """The state of a file by its source and the settings it is read by, written out as bytes."""
         return cls(root=root, path=path, digest=hashlib.sha256(b"\0".join((settings, source))).hexdigest())
 
