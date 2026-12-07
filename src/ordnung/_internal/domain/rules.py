@@ -31,7 +31,7 @@ class Reason(Enum):
     FIELD_ORDER = "fields keep their order"
     IMPORT_ORDER = "imports keep their order"
     REGISTRATION_ORDER = "what a decorator may register keeps its order"
-    CALL_ORDER = "what calls something at import keeps its order"
+    CALL_ORDER = "what runs code at import, a call or an import, keeps its order"
     OWN_MODULE = "a call given `__name__` may import its own module: it stays below what is above it"
     ENUM_HOOKS = "`_generate_next_value_` and `_ignore_` go before the members of their Enum"
 
