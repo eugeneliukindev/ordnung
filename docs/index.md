@@ -30,6 +30,8 @@ pip install ordnung
 
 </div>
 
+![A class out of order: its fields, its classmethod and its property move one by one above its methods, each marked with its group](images/reorder.gif)
+
 !!! abstract "TL;DR"
 
     - A linter that reports members out of order, and a formatter that puts them in order: `ordnung check`,

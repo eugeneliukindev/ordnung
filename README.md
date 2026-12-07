@@ -17,6 +17,16 @@
   <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/license-MIT-f7b500" alt="License: MIT"></a>
 </p>
 
+isort puts the imports in order; ordnung puts everything else in order: the members of a module and of each of its
+classes. It reports what is out of place, moves it where its group goes, and never moves a member above what it
+depends on.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeneliukindev/ordnung/main/docs/images/reorder.gif"
+    alt="A class out of order: its fields, its classmethod and its property move one by one above its methods, each marked with its group"
+    width="820">
+</p>
+
 ## TL;DR
 
 - A linter that reports the members of modules and classes out of order, and a formatter that puts them in order.
@@ -180,6 +190,23 @@ if __name__ == "__main__":
 - A class: its fields, how it is made, its properties, its methods, its special methods, its private methods.
 - `DEFAULT_STATUS` is a constant, and constants come first, but it depends on `Status` as the module is imported: it stays
   right below it. ordnung moves whole members and changes nothing inside them.
+
+## Tested on real code
+
+On every pull request, CI reorders copies of attrs, click, flask, httpx, jinja2, pydantic, requests, rich, sqlalchemy
+and starlette with each of the three presets, and fails unless every module that imported before still imports and a
+second run changes nothing. With the default preset that is 615 files, 431 of them reordered and 4 837 members moved,
+as of the versions of December 2026.
+
+## Compared to
+
+| | ordnung | [ssort](https://github.com/bwhmather/ssort) | [flake8-class-attributes-order](https://github.com/best-doctor/flake8-class-attributes-order) |
+| --- | --- | --- | --- |
+| Reports what is out of order | yes | yes, with `--check` | yes |
+| Puts it in order | yes | yes | no, it reports |
+| The order is yours: groups, presets, overrides | yes | no, one order by design | yes, `class_attributes_order` |
+| The members of a module, by group | yes | by dependency only | no, classes only |
+| Keeps what a member depends on at import above it | yes | yes | moves nothing |
 
 ## Install
 
