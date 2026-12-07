@@ -66,8 +66,7 @@ moves past it.
 | Comment | Where | Keeps in place |
 | --- | --- | --- |
 | `# noqa: ORD002`, or `# noqa` | at the end of the line of a member: its `def`, `class`, assignment, or a decorator | that member; `ORD001` for a member of a module, `ORD002` of a class |
-| `# ordnung: skip` | at the end of the line of a `class` | the members of the class |
-| `# ordnung: off` ... `# ordnung: on` | on lines of their own | the lines between |
+| `# ordnung: off` ... `# ordnung: on` | on lines of their own, in a module or a class | the members between; with no `on`, those to the end of the body: `off` as the first line of a class keeps all of its members |
 | `# ordnung: skip-file` | on a line of its own | the file |
 
 ```python

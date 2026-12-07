@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Self, override
 
 from ordnung._internal.domain.body import Body, Owner, Part
 from ordnung._internal.source.code_parts import CodePart, Line, Stretch, cut, join
-from ordnung._internal.source.comments import parse_pragma, skips_file
+from ordnung._internal.source.comments import skips_file
 from ordnung._internal.source.lines import SourceLines, StatementLines, first_line
 from ordnung._internal.source.members import MemberReader, bound_names
 from ordnung._internal.source.names import needs, reads, shadows
@@ -185,9 +185,6 @@ class _Reader:
         header_end = self._statement_lines.header_end(node)
         if header_end >= node.body[0].lineno:
             # a class on one line
-            return None
-        comment = self._lines.comment(header_end)
-        if comment is not None and parse_pragma(comment) == "skip":
             return None
 
         scope = self._scopes.of_class[node]
