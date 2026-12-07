@@ -10,7 +10,7 @@ ordnung orders the members of a module and of every class. The body of a functio
 | `_generate_next_value_` and `_ignore_` stay above the members of their Enum | `auto()` calls the first by no name; `_ignore_` set after a name it lists is an error |
 | a call given `__name__` never moves up, but a [`logger` or an `app`](groups.md) | `__getattr__ = getattr_migration(__name__)` may import its own module, which needs all above it; `logging.getLogger(__name__)` only names a logger, `Flask(__name__)` only finds its files |
 | what a class calls of its own body at import counts | `tokens = [rule(1)]` runs `rule`, and all `rule` reads is needed above the class |
-| nothing passes a barrier | a bare call, `del`, `assert`, `X += ...`, an `if` or `for` of a module, a name defined twice, `# ordnung: off` |
+| nothing passes a barrier | a bare call, `del`, `assert`, `X += ...`, an `if` or `for` of a module, a name defined twice, `# ordnung: off`, a member under `# noqa` of ordnung |
 | some members move together | a comment right above a member, an `@overload` and its implementation, a property and its setter, an attribute and its docstring |
 
 !!! note

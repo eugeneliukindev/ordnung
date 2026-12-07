@@ -60,15 +60,32 @@ it. ordnung reads `.py` and `.pyi` files. `--exclude`, `--extend-exclude` and `-
 
 ## Comments in the code
 
+A comment keeps code where it is, from one member to the whole file. Such code is a barrier: it stays, and no member
+moves past it.
+
+| Comment | Where | Keeps in place |
+| --- | --- | --- |
+| `# noqa: ORD002`, or `# noqa` | at the end of the line of a member: its `def`, `class`, assignment, or a decorator | that member; `ORD001` for a member of a module, `ORD002` of a class |
+| `# ordnung: skip` | at the end of the line of a `class` | the members of the class |
+| `# ordnung: off` ... `# ordnung: on` | on lines of their own | the lines between |
+| `# ordnung: skip-file` | on a line of its own | the file |
+
 ```python
-# ordnung: skip-file
+class Order:
+    def save(self):
+        pass
+
+    @property
+    def total(self):  # noqa: ORD002 - the total reads best below save
+        return 0
 ```
 
-| Comment | What it does |
-| --- | --- |
-| `# ordnung: skip-file` | leaves the file as it is |
-| `# ordnung: off` ... `# ordnung: on` | leaves the lines between as they are; nothing passes them |
-| `# ordnung: skip` on the line of a `class` | leaves the members of the class as they are |
+`ordnung check` reports nothing about `total`, and `ordnung format` leaves it below `save`.
+
+- `# noqa` reads as flake8 and ruff read it: alone it keeps the member, and with codes it keeps it when one of them is
+  of ordnung, as `# noqa: E501, ORD002`. A `# noqa` with the codes of other linters alone, as `# noqa: E501`, leaves
+  the member to ordnung.
+- `# ordnung: off` and `# ordnung: on` go above a member, on their own lines, as `# fmt: off` of black does.
 
 ## See also
 

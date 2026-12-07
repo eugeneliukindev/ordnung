@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 _PRAGMA = re.compile(r"#\s*ordnung:\s*(?P<word>[a-z-]+)\s*$")
+# `# noqa`, alone or with codes, as flake8 and ruff read it; the codes of ordnung start with `ORD`
+_NOQA = re.compile(r"#\s*noqa(?::\s*(?P<codes>[A-Z]+[0-9]+(?:[,\s]+[A-Z]+[0-9]+)*))?", re.IGNORECASE)
 
 
 class SectionComments(enum.StrEnum):
@@ -67,7 +69,7 @@ def cut(  # noqa: WPS210, WPS231  # one pass over the body: pragmas, sections, g
                 is_barrier=previous.is_barrier or switched,
             )
         else:
-            is_barrier = switched or not _is_movable(statement, first=not parts)
+            is_barrier = switched or not _is_movable(statement, first=not parts) or _has_noqa(statement)
             parts.append(CodePart((statement,), is_barrier=is_barrier, headed=len(heading)))
 
     # a name defined twice keeps both where they are: which one wins depends on their order
@@ -164,6 +166,38 @@ def _heading(lines: tuple[libcst.EmptyLine, ...]) -> tuple[libcst.EmptyLine, ...
             end = index + 1
 
     return lines[:end]
+
+
+def _has_noqa(statement: libcst.BaseStatement) -> bool:
+    """Whether the line of a member holds a `# noqa` for ordnung: alone, or with a code of ordnung among its codes.
+
+    A `# noqa` with the codes of other linters alone leaves the member to ordnung.
+    """
+    for comment in _comments_on_the_line_of(statement):
+        found = _NOQA.search(comment)
+        codes = None if found is None or found["codes"] is None else re.split(r"[,\s]+", found["codes"])
+        if found is not None and (codes is None or any(code.upper().startswith("ORD") for code in codes)):
+            return True
+    return False
+
+
+def _comments_on_the_line_of(statement: libcst.BaseStatement) -> list[str]:
+    """The comments at the end of the lines that name a member: its decorators, and its `def`, `class` or assignment."""
+    match statement:
+        case libcst.SimpleStatementLine(trailing_whitespace=libcst.TrailingWhitespace(comment=comment)):
+            return [] if comment is None else [comment.value]
+        case libcst.FunctionDef(decorators=decorators, body=body) | libcst.ClassDef(decorators=decorators, body=body):
+            ends = [decorator.trailing_whitespace.comment for decorator in decorators]
+            match body:
+                case libcst.IndentedBlock(header=header):
+                    ends.append(header.comment)
+                case libcst.SimpleStatementSuite(trailing_whitespace=trailing):
+                    ends.append(trailing.comment)
+                case _:  # pragma: no cover  # libcst has no other suite
+                    pass
+            return [comment.value for comment in ends if comment is not None]
+        case _:
+            return []
 
 
 def _is_movable(statement: libcst.BaseStatement, *, first: bool) -> bool:
