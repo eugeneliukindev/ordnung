@@ -81,6 +81,7 @@ class Plan:
     """What is decided for a body: the arrangement of its parts, the members that move, and where each goes."""
 
     arrangement: tuple[int, ...]  # the indices of the parts of the body, in the order decided
+    groups: tuple[int | None, ...]  # of each part, the index of the place of its group; `None` for a barrier
     moves: tuple[Move, ...]
     placements: tuple[Placement, ...]  # in the order of the source
 
@@ -197,6 +198,7 @@ def _plan_of(body: Body, order: Order, rules: Sequence[Rule], *, order_name: str
 
     return Plan(
         arrangement=tuple(ordered),
+        groups=tuple(None if ranked is None else ranked.rank.index for ranked in ranks),
         moves=tuple(_moves(body, ranks, ordered)),
         placements=tuple(_placements(body, ranks, constraints, order_name=order_name)),
     )

@@ -105,7 +105,7 @@ class SourceFile:
         )
         return cls(source, lines, reader.read(module), bom)
 
-    def write(self, arrangements: Sequence[Sequence[int]]) -> bytes:
+    def write(self, arrangements: Sequence[Sequence[int]], *, groups: Sequence[Sequence[int | None]]) -> bytes:
         """The source with the parts of each body in its arrangement: indices of its `parts`, one for each of `bodies`.
 
         Raises `UnexpectedChangeError` when the module written holds more than its parts moved: a bug of ordnung.
@@ -113,7 +113,7 @@ class SourceFile:
         if self._lines is None or all(list(arrangement) == sorted(arrangement) for arrangement in arrangements):
             return self._source
 
-        writer = _Writer(self._lines, self._read, arrangements)
+        writer = _Writer(self._lines, self._read, arrangements, groups)
         written = self._bom + b"".join(writer.lines_of(1, len(self._lines)))
         if not self._source.endswith((b"\n", b"\r")) and written.endswith(self._lines.newline):
             written = written.removesuffix(self._lines.newline)
@@ -257,9 +257,15 @@ class _Writer:
 
     __slots__ = ("_bodies", "_lines")
 
-    def __init__(self, lines: SourceLines, read: Sequence[_ReadBody], arrangements: Sequence[Sequence[int]]) -> None:
+    def __init__(
+        self,
+        lines: SourceLines,
+        read: Sequence[_ReadBody],
+        arrangements: Sequence[Sequence[int]],
+        groups: Sequence[Sequence[int | None]],
+    ) -> None:
         self._lines = lines
-        self._bodies = sorted(zip(read, arrangements, strict=True), key=lambda pair: pair[0].first)
+        self._bodies = sorted(zip(read, arrangements, groups, strict=True), key=lambda layout: layout[0].first)
 
     def lines_of(self, first: int, last: int, *, writing: _ReadBody | None = None) -> list[bytes]:
         """The lines from `first` to `last`, each body among them written in its arrangement.
@@ -268,11 +274,11 @@ class _Writer:
         """
         written: list[bytes] = []
         line = first
-        for body, arrangement in self._bodies:
+        for body, arrangement, body_groups in self._bodies:
             if body is writing or body.first < line or body.last > last:
                 continue  # the body written, before the lines asked, inside a body taken already, or past them
             written += [self._lines.text(number) for number in range(line, body.first)]
-            written += join(body.code_parts, arrangement, code_of=partial(self._lines_inside, body))
+            written += join(body.code_parts, arrangement, groups=body_groups, code_of=partial(self._lines_inside, body))
             line = body.last + 1
         written += [self._lines.text(number) for number in range(line, last + 1)]
         return written

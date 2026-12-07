@@ -65,4 +65,5 @@ def reorder(source: bytes, settings: Settings) -> Reordered:
     planner = Planner(module_order=settings.module_order, class_orders=settings.class_orders, registers=registers)
     plans = [planner.plan(body) for body in source_file.bodies]
 
-    return Reordered.from_plans(source_file.write([plan.arrangement for plan in plans]), plans)
+    written = source_file.write([plan.arrangement for plan in plans], groups=[plan.groups for plan in plans])
+    return Reordered.from_plans(written, plans)
