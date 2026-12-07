@@ -14,6 +14,8 @@ social:
 
 [![Tests](https://github.com/eugeneliukindev/ordnung/actions/workflows/test.yml/badge.svg)](https://github.com/eugeneliukindev/ordnung/actions/workflows/test.yml)
 [![Docs](https://github.com/eugeneliukindev/ordnung/actions/workflows/docs.yml/badge.svg)](https://github.com/eugeneliukindev/ordnung/actions/workflows/docs.yml)
+[![PyPI version](https://img.shields.io/pypi/v/ordnung?logo=pypi&logoColor=white&color=2b5b84)](https://pypi.org/project/ordnung/)
+[![PyPI downloads](https://img.shields.io/pypi/dm/ordnung?color=2b5b84)](https://pypistats.org/packages/ordnung)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-2b5b84?logo=python&logoColor=white)](https://www.python.org)
 [![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org)
 [![Lint: ruff](https://img.shields.io/badge/lint-ruff-2b5b84?logo=ruff&logoColor=white)](https://docs.astral.sh/ruff)
