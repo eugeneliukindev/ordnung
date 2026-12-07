@@ -64,8 +64,8 @@ class FormatMode(StrEnum):
     """What `ordnung format` does with the files it reorders."""
 
     WRITE = "write"
-    CHECK = "check"  # changes nothing, names the files that would change
-    DIFF = "diff"  # changes nothing, prints the diff
+    CHECK = "check"
+    DIFF = "diff"
 
     @classmethod
     def of(cls, *, check: bool, diff: bool) -> FormatMode:

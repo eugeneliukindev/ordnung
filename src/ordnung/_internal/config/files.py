@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 type Document = Mapping[str, object]
 _NAMES = ("ordnung.toml", ".ordnung.toml", "pyproject.toml")  # in one directory, the first found wins
 _PYPROJECT = "pyproject.toml"
-_LOWER_BOUND = re.compile(r"^\s*(>=|>|~=|==)\s*3\.(?P<minor>\d+)")  # of a specifier of `requires-python`
+_LOWER_BOUND = re.compile(r"^\s*(>=|>|~=|==)\s*3\.(?P<minor>\d+)")
 _ERROR_PLACE = re.compile(r"^(?P<reason>.*) - at `\$\.?(?P<key>[^`]*)`$", re.DOTALL)
 
 

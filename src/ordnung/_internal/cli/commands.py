@@ -35,7 +35,7 @@ class ExitCode(IntEnum):
 
     OK = 0
     VIOLATIONS = 1  # a violation left, or a module that would change
-    ERROR = 2  # a module that is no Python, a wrong argument, a bug
+    ERROR = 2
 
 
 class _RunError(click.ClickException):
@@ -49,7 +49,7 @@ class CheckMode(StrEnum):
 
     REPORT = "report"
     FIX = "fix"
-    DIFF = "diff"  # changes nothing, prints what `--fix` would change; it wins over `--fix`
+    DIFF = "diff"
 
     @classmethod
     def of(cls, *, fix: bool, diff: bool) -> CheckMode:
@@ -214,7 +214,7 @@ def groups(path: Path, config: Path | None) -> None:
     reordered = files.reorder()
     if reordered.errors:
         sys.exit(ExitCode.ERROR)
-    reordered_file = reordered.files[0]  # the one file named
+    reordered_file = reordered.files[0]
     click.echo(render_groups(reordered_file.path, reordered_file.source, reordered_file.reordered.placements), nl=False)
 
 

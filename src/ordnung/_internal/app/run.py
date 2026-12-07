@@ -44,9 +44,9 @@ class Selection:
     """The files a run reads: those under some paths, but what the patterns of the configs and the run leave out."""
 
     paths: tuple[Path, ...]  # `.` when there is none
-    exclude: tuple[str, ...]  # in place of `exclude` of each config, when there is one
+    exclude: tuple[str, ...]
     extend_exclude: tuple[str, ...]
-    force_exclude: bool  # a file left out even when it is named outright
+    force_exclude: bool
 
 
 @dataclass(frozen=True, slots=True)

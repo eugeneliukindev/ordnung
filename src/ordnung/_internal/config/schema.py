@@ -179,7 +179,7 @@ class SettingsTable(_Table, frozen=True):
 
     exclude: tuple[str, ...] = EXCLUDE  # patterns of `.gitignore`
     extend_exclude: tuple[str, ...] = ()
-    respect_gitignore: bool = True  # what `.gitignore` files ignore is left out too
+    respect_gitignore: bool = True
 
     section_comments: SectionComments = SectionComments.BARRIER
     sort: Sort = Sort.SOURCE

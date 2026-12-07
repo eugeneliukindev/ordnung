@@ -54,7 +54,7 @@ class Member:
 
     is_async: bool = False
     refers_to_member: bool = False  # the value is the name of another member of the body: an alias
-    calls: bool = False  # the value calls something as the module is imported
+    calls: bool = False
     passes_module_name: bool = False  # the value passes `__name__` to a call, which may import the module itself
     assignments_are_fields: bool = False  # of the body: an Enum, or an order of some classes that says so
 

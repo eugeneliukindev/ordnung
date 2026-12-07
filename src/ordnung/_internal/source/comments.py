@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-CODE_PREFIX = "ORD"  # the codes of the violations of ordnung start with it
+CODE_PREFIX = "ORD"
 
 _PRAGMA = r"#\s*ordnung:\s*(?P<word>[a-z-]+)\s*$"
 _PRAGMA_ALONE = re.compile(rf"^[ \t]*{_PRAGMA}".encode(), re.MULTILINE)

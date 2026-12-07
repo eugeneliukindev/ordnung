@@ -49,7 +49,7 @@ class CodePart:
     """Statements that move together, with the lines above the first of them."""
 
     stretches: tuple[Stretch, ...]
-    is_barrier: bool  # it stays where it is, and nothing passes it
+    is_barrier: bool
     headed: int = 0  # how many leading lines of the first stretch head a section, which keeps them in place
 
     @property
