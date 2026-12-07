@@ -9,6 +9,8 @@
 <p align="center">
   <a href="https://github.com/eugeneliukindev/ordnung/actions/workflows/test.yml"><img src="https://github.com/eugeneliukindev/ordnung/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
   <a href="https://eugeneliukindev.github.io/ordnung/"><img src="https://github.com/eugeneliukindev/ordnung/actions/workflows/docs.yml/badge.svg" alt="Docs"></a>
+  <a href="https://pypi.org/project/ordnung/"><img src="https://img.shields.io/pypi/v/ordnung?logo=pypi&logoColor=white&color=2b5b84" alt="PyPI version"></a>
+  <a href="https://pypistats.org/packages/ordnung"><img src="https://img.shields.io/pypi/dm/ordnung?color=2b5b84" alt="PyPI downloads"></a>
   <a href="https://www.python.org"><img src="https://img.shields.io/badge/python-3.12%2B-2b5b84?logo=python&logoColor=white" alt="Python 3.12+"></a>
   <a href="https://mypy-lang.org"><img src="https://www.mypy-lang.org/static/mypy_badge.svg" alt="Checked with mypy"></a>
   <a href="https://docs.astral.sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-2b5b84?logo=ruff&logoColor=white" alt="Lint: ruff"></a>
