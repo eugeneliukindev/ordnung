@@ -71,7 +71,11 @@ class Run:
         for path in selection.paths or (Path(),):
             config_file = self._config_files.find(path)
             exclude = (*(selection.exclude or config_file.table.exclude), *config_file.table.extend_exclude)
-            files = Files((*exclude, *selection.extend_exclude), root=config_file.root)
+            files = Files(
+                (*exclude, *selection.extend_exclude),
+                root=config_file.root,
+                gitignore=config_file.table.respect_gitignore,
+            )
             found += files.find((path,), force_exclude=selection.force_exclude)
 
         return found

@@ -1,6 +1,6 @@
 [project]
 name = "ordnung"
-version = "0.1.0"
+version = "0.1.1"
 description = "Puts the members of Python modules and classes in the order you configure: a check and a fix"
 readme = "README.md"
 requires-python = ">=3.12,<3.16"  # each new Python is added once the tests pass on it

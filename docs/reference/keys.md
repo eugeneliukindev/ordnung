@@ -5,7 +5,8 @@
 | Key | Default | Told in |
 | --- | --- | --- |
 | `target-version` | from `requires-python`, else `"py312"` | [`target-version`](../guide/settings.md#target-version) |
-| `exclude`, `extend-exclude` | `[".git", ".venv", "build", "dist"]`, `[]` | [Some files](../guide/some-files.md) |
+| `exclude`, `extend-exclude` | the tools, caches and environments ruff leaves out, `[]` | [Some files](../guide/some-files.md#files-left-out) |
+| `respect-gitignore` | `true` | [Some files](../guide/some-files.md#files-left-out) |
 | `section-comments` | `"barrier"` | [`section-comments`](../guide/settings.md#section-comments) |
 | `sort` | `"source"` | [`sort`](../guide/settings.md#sort) |
 | `safe-decorators`, `extend-safe-decorators` | [the default list](../reference/keys.md#the-default-config), `[]` | [`safe-decorators`](../guide/settings.md#safe-decorators) |
@@ -26,6 +27,7 @@ the guides linked in [All keys](#all-keys) tell each in full.
 target-version = "py312"                # "py312" to "py315"; not set: from requires-python
 exclude = [".git", ".venv", "build", "dist"]  # patterns of .gitignore; replaces the default list
 extend-exclude = ["migrations/"]        # adds to exclude
+respect-gitignore = true                # what .gitignore files ignore is left out too
 section-comments = "barrier"            # "barrier" | "attach": what a comment with a blank line below it does
 sort = "source"                         # inside a group: "source" | "name" | "calls"
 extend-safe-decorators = ["app.cache.*"]  # adds to safe-decorators: decorators that register nothing
@@ -95,8 +97,13 @@ The settings with no config. The orders and the groups come from the preset: see
     ```toml
     [tool.ordnung]
     target-version = "py312"     # not set: from requires-python; from 3.14 annotations are lazy
-    exclude = [".git", ".venv", "build", "dist"]   # replaces the default list
+    exclude = [
+        ".bzr", ".direnv", ".eggs", ".git", ".git-rewrite", ".hg", ".ipynb_checkpoints", ".mypy_cache", ".nox",
+        ".pants.d", ".pyenv", ".pytest_cache", ".pytype", ".ruff_cache", ".svn", ".tox", ".venv", ".vscode",
+        "__pypackages__", "_build", "buck-out", "build", "dist", "node_modules", "site-packages", "venv",
+    ]   # replaces the default list
     extend-exclude = []          # adds to it
+    respect-gitignore = true     # what .gitignore files ignore is left out too
     section-comments = "barrier" # "barrier" | "attach"
     sort = "source"              # the order inside a group: "source" | "name" | "calls"
     # decorators that register nothing: what they decorate moves freely; the rest keep their order among themselves

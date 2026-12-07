@@ -178,6 +178,34 @@ def test_file_that_is_no_python_fails_run_but_not_others(project: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("config", "files"),
+    [
+        pytest.param("", "app.py\nclean.py\npkg/kept.py\n", id="gitignore-respected"),
+        pytest.param(
+            "respect-gitignore = false\n",
+            "app.py\nclean.py\ngenerated/model.py\npkg/kept.py\npkg/local.py\n",
+            id="gitignore-off",
+        ),
+    ],
+)
+def test_show_files_leaves_out_what_gitignore_ignores(project: Path, config: str, files: str) -> None:
+    (project / "ordnung.toml").write_text(config)
+    (project / ".gitignore").write_text("generated/\n")
+    (project / "generated").mkdir()
+    (project / "generated" / "model.py").write_text(IN_ORDER)
+    (project / "pkg").mkdir()
+    (project / "pkg" / ".gitignore").write_text("local.py\n")
+    (project / "pkg" / "local.py").write_text(IN_ORDER)
+    (project / "pkg" / "kept.py").write_text(IN_ORDER)
+    (project / ".nox").mkdir()
+    (project / ".nox" / "env.py").write_text(IN_ORDER)
+
+    result = _run("check", "--show-files")
+
+    assert result.stdout == files
+
+
+@pytest.mark.parametrize(
     ("arguments", "files"),
     [
         pytest.param((), "app.py\nclean.py\nsrc/lib.py\n", id="default-exclude"),

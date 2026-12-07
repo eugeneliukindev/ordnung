@@ -15,6 +15,34 @@ from ordnung._internal.source.units import SectionComments
 PRESET_ORDER = "..."  # in a `group-order`: the places of the preset it does not list, in their order
 NAME_SLOT = "name:"  # `name:save` in a `group-order`: a group of that one name, with no table
 REST = "*"  # in a `group-order`: the members of no group it lists
+EXCLUDE = (  # what ruff leaves out by default: tools, caches and environments
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".git-rewrite",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pyenv",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    ".vscode",
+    "__pypackages__",
+    "_build",
+    "buck-out",
+    "build",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "venv",
+)
 SAFE_DECORATORS = (
     "abc.abstractmethod",
     "attrs.define",
@@ -148,8 +176,9 @@ class SettingsTable(_Table, frozen=True):
 
     target_version: TargetVersion = TargetVersion.PY312
 
-    exclude: tuple[str, ...] = (".git", ".venv", "build", "dist")  # patterns of `.gitignore`
+    exclude: tuple[str, ...] = EXCLUDE  # patterns of `.gitignore`
     extend_exclude: tuple[str, ...] = ()
+    respect_gitignore: bool = True  # what `.gitignore` files ignore is left out too
 
     section_comments: SectionComments = SectionComments.BARRIER
     sort: Sort = Sort.SOURCE

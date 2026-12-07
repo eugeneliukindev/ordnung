@@ -32,16 +32,30 @@ file, the later one wins.
 
 ```toml
 [tool.ordnung]
-exclude = [".git", ".venv", "build", "dist"]   # the default; replaces it
-extend-exclude = ["migrations"]                # adds to it
+extend-exclude = ["migrations"]   # adds to exclude
+respect-gitignore = true          # the default: what .gitignore files ignore is left out too
 ```
 
 | Key | Value | Default |
 | --- | --- | --- |
-| `exclude` | patterns of `.gitignore`, from the directory of the config | `[".git", ".venv", "build", "dist"]` |
+| `exclude` | patterns of `.gitignore`, from the directory of the config; replaces the default list | the tools, caches and environments ruff leaves out, below |
 | `extend-exclude` | more patterns, added to `exclude` | `[]` |
+| `respect-gitignore` | whether what `.gitignore` files ignore is left out | `true` |
 
-ordnung reads `.py` and `.pyi` files. `--exclude`, `--extend-exclude` and `--force-exclude` on
+??? note "The default `exclude`"
+
+    The list ruff leaves out by default:
+
+    ```toml
+    exclude = [
+        ".bzr", ".direnv", ".eggs", ".git", ".git-rewrite", ".hg", ".ipynb_checkpoints", ".mypy_cache", ".nox",
+        ".pants.d", ".pyenv", ".pytest_cache", ".pytype", ".ruff_cache", ".svn", ".tox", ".venv", ".vscode",
+        "__pypackages__", "_build", "buck-out", "build", "dist", "node_modules", "site-packages", "venv",
+    ]
+    ```
+
+The `.gitignore` files count from the directory of the config down: one at its root, and one in each directory below
+it. ordnung reads `.py` and `.pyi` files. `--exclude`, `--extend-exclude` and `--force-exclude` on
 [the command line](../reference/commands.md) set the same for one run.
 
 ## Comments in the code
