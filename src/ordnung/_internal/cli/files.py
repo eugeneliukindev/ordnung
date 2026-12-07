@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import click
 import msgspec
 
-import ordnung
+from ordnung import __version__
 from ordnung._internal.app.run import FileError, ReorderedFile, Run, Selection
 from ordnung._internal.cli.report import shown
 from ordnung._internal.config.files import ConfigFiles
@@ -78,7 +78,7 @@ class CommandFiles:
 
     def reorder(self) -> ReorderedFiles:
         """Read the files, or stdin, and reorder each by its own config; a file that cannot be is told on stderr."""
-        cache = Cache(ordnung.__version__) if self.cache else NoCache()
+        cache = Cache(__version__) if self.cache else NoCache()
         run = Run(ConfigFiles(self.config), formatter=self.formatter, cache=cache)
         if self.stdin_filename is None:
             sources = [(path, path.read_bytes()) for path in run.files(self._selection())]

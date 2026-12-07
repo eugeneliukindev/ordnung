@@ -36,8 +36,9 @@ flowchart TB
 
 Each package imports only those below it, never one above; import-linter checks it.
 
-A name of the standard library comes in by `from`, as `from dataclasses import dataclass`; a module is imported whole
-where Python code imports it so, as `ast`, `re`, `json`, `tokenize`, `msgspec` or `click`, and read as `ast.parse`.
+A name comes in by `from`, as `from dataclasses import dataclass` or `from ordnung._internal.cli.report import shown`;
+a module is imported whole only where Python code imports it so, as `ast`, `re`, `json`, `tokenize`, `msgspec` or
+`click`, and read as `ast.parse`. The modules of ordnung always come in by `from`.
 
 ## The words of the code
 

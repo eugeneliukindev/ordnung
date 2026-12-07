@@ -8,8 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner, Result
 
-from ordnung._internal.app import run
-from ordnung._internal.cli import commands
+from ordnung._internal.cli.commands import commands, main
 from ordnung._internal.core.reorder import reorder
 
 if TYPE_CHECKING:
@@ -335,7 +334,7 @@ def test_file_in_order_is_not_read_again(project: Path, monkeypatch: pytest.Monk
         read.append(source)
         return reorder(source, settings)
 
-    monkeypatch.setattr(run, "reorder", counted)
+    monkeypatch.setattr("ordnung._internal.app.run.reorder", counted)
 
     result = _run("check")
 
@@ -369,11 +368,11 @@ def test_bug_is_reported_with_exit_code_2(
     def broken(*_: object) -> object:
         raise RuntimeError
 
-    monkeypatch.setattr(run, "reorder", broken)
+    monkeypatch.setattr("ordnung._internal.app.run.reorder", broken)
     monkeypatch.setattr(sys, "argv", ["ordnung", "check", str(project / "app.py")])
 
     with pytest.raises(SystemExit) as stopped:
-        commands.main()
+        main()
 
     assert (stopped.value.code, "this is a bug of ordnung" in capsys.readouterr().err) == (2, True)
 
@@ -427,4 +426,4 @@ def test_groups_of_file_that_is_no_python_fails(project: Path) -> None:
 
 
 def _run(*arguments: str, stdin: str | None = None) -> Result:
-    return CliRunner().invoke(commands.commands, arguments, input=stdin)
+    return CliRunner().invoke(commands, arguments, input=stdin)

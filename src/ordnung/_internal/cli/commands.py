@@ -10,9 +10,20 @@ from typing import TYPE_CHECKING, Any, override
 
 import click
 
-import ordnung
-from ordnung._internal.cli import report
+from ordnung import __version__
 from ordnung._internal.cli.files import CommandFiles
+from ordnung._internal.cli.report import (
+    RULES,
+    FormatMode,
+    OutputFormat,
+    render_diff,
+    render_format_summary,
+    render_groups,
+    render_statistics,
+    render_violations,
+    shown,
+    violations_of,
+)
 from ordnung._internal.config.files import ConfigError
 from ordnung._internal.outside.formatters import FormatterName, FormatterNotFoundError
 
@@ -129,8 +140,8 @@ def _shared_options[**P, R](command: Callable[P, R]) -> Callable[P, R]:
 @click.option("--exit-non-zero-on-fix", is_flag=True, help="Exit with 1 when --fix changed a file.")
 @click.option(
     "--output-format",
-    type=click.Choice(report.OutputFormat, case_sensitive=False),
-    default=report.OutputFormat.FULL,
+    type=click.Choice(OutputFormat, case_sensitive=False),
+    default=OutputFormat.FULL,
     help="How to print the violations.",
 )
 @click.option("--statistics", is_flag=True, help="Print the count of the violations of each code.")
@@ -139,7 +150,7 @@ def check(  # noqa: WPS211, WPS216, WPS231 - the options of click, a branch for 
     fix: bool,
     diff: bool,
     exit_non_zero_on_fix: bool,
-    output_format: report.OutputFormat,
+    output_format: OutputFormat,
     statistics: bool,
     **shared: Any,  # noqa: ANN401 - click passes each option by its name
 ) -> None:
@@ -150,16 +161,16 @@ def check(  # noqa: WPS211, WPS216, WPS231 - the options of click, a branch for 
 
     mode = CheckMode.of(fix=fix, diff=diff)
     reordered = files.reorder()
-    violations = report.violations_of(reordered.files)
+    violations = violations_of(reordered.files)
     if mode is CheckMode.DIFF:
-        click.echo(report.render_diff(reordered.changed), nl=False)
+        click.echo(render_diff(reordered.changed), nl=False)
     elif mode is CheckMode.FIX:
         files.write(reordered)
 
     if statistics:
-        click.echo(report.render_statistics(violations), nl=False)
+        click.echo(render_statistics(violations), nl=False)
     elif (violations or not files.quiet) and not (mode is CheckMode.FIX and files.stdin_filename is not None):
-        click.echo(report.render_violations(violations, output_format, fixable=mode is CheckMode.REPORT), nl=False)
+        click.echo(render_violations(violations, output_format, fixable=mode is CheckMode.REPORT), nl=False)
 
     # under --fix nothing is left: only the fix itself is told, when asked
     left = exit_non_zero_on_fix and bool(reordered.changed) if mode is CheckMode.FIX else bool(violations)
@@ -181,23 +192,21 @@ def format_(
     if files.shown_instead():
         return
 
-    mode = report.FormatMode.of(check=check_only, diff=diff)
+    mode = FormatMode.of(check=check_only, diff=diff)
     reordered = files.reorder()
-    if mode is report.FormatMode.DIFF:
-        click.echo(report.render_diff(reordered.changed), nl=False)
-    elif mode is report.FormatMode.CHECK:
-        click.echo(
-            "".join(f"Would reformat: {report.shown(changed.path)}\n" for changed in reordered.changed), nl=False
-        )
+    if mode is FormatMode.DIFF:
+        click.echo(render_diff(reordered.changed), nl=False)
+    elif mode is FormatMode.CHECK:
+        click.echo("".join(f"Would reformat: {shown(changed.path)}\n" for changed in reordered.changed), nl=False)
     else:
         files.write(reordered)
 
     if not files.quiet and files.stdin_filename is None:
         changed = len(reordered.changed)
-        summary = report.render_format_summary(changed, len(reordered.files) - changed, mode)
-        click.echo(summary, nl=False, err=mode is report.FormatMode.DIFF)  # under --diff stdout holds the patch alone
+        summary = render_format_summary(changed, len(reordered.files) - changed, mode)
+        click.echo(summary, nl=False, err=mode is FormatMode.DIFF)  # under --diff stdout holds the patch alone
 
-    left = mode is not report.FormatMode.WRITE and bool(reordered.changed)
+    left = mode is not FormatMode.WRITE and bool(reordered.changed)
     sys.exit(_exit_code(errors=reordered.errors, left=left))
 
 
@@ -216,19 +225,17 @@ def groups(path: Path, config: Path | None) -> None:
     if reordered.errors:
         sys.exit(ExitCode.ERROR)
     reordered_file = reordered.files[0]  # the one file named
-    click.echo(
-        report.render_groups(reordered_file.path, reordered_file.source, reordered_file.reordered.placements), nl=False
-    )
+    click.echo(render_groups(reordered_file.path, reordered_file.source, reordered_file.reordered.placements), nl=False)
 
 
 @commands.command()
 @click.argument("code")
 def rule(code: str) -> None:
     """Explain a code of a violation, such as ORD002."""
-    found = next((each for each in report.RULES if each.code == code.upper()), None)
+    found = next((each for each in RULES if each.code == code.upper()), None)
 
     if found is None:
-        codes = ", ".join(each.code for each in report.RULES)
+        codes = ", ".join(each.code for each in RULES)
         message = f"no rule {code}; the rules are {codes}"
         raise click.BadParameter(message, param_hint="CODE")
     click.echo(f"{found.code}: {found.summary}\n\n{click.wrap_text(found.explanation, preserve_paragraphs=True)}")
@@ -237,7 +244,7 @@ def rule(code: str) -> None:
 @commands.command()
 def version() -> None:
     """Print the version of ordnung."""
-    click.echo(f"ordnung {ordnung.__version__}")
+    click.echo(f"ordnung {__version__}")
 
 
 def _exit_code(*, errors: int, left: bool) -> ExitCode:

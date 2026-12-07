@@ -1,9 +1,9 @@
 from importlib.metadata import version
 
-import ordnung
+from ordnung import __version__
 
 
 def test_version_is_the_installed_one() -> None:
     installed = version("ordnung")
 
-    assert ordnung.__version__ == installed
+    assert __version__ == installed

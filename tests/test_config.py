@@ -8,7 +8,7 @@ import msgspec
 import pytest
 from click.testing import CliRunner, Result
 
-from ordnung._internal.cli import commands
+from ordnung._internal.cli.commands import commands
 from ordnung._internal.config.builder import SettingsBuilder
 from ordnung._internal.config.schema import SettingsTable
 from ordnung._internal.domain.order import Sort
@@ -459,4 +459,4 @@ def _settings(result: Result) -> SettingsTable:
 
 
 def _run(*arguments: str) -> Result:
-    return CliRunner().invoke(commands.commands, arguments)
+    return CliRunner().invoke(commands, arguments)

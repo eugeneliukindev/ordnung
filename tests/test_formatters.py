@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner, Result
 
-from ordnung._internal.cli import commands
+from ordnung._internal.cli.commands import commands
 from ordnung._internal.outside.formatters import Formatter, FormatterError, FormatterName, find_formatter
 
 if TYPE_CHECKING:
@@ -148,4 +148,4 @@ def _ruff_without_finder(name: str) -> types.ModuleType:
 
 
 def _run(*arguments: str, stdin: str | None = None) -> Result:
-    return CliRunner().invoke(commands.commands, arguments, input=stdin)
+    return CliRunner().invoke(commands, arguments, input=stdin)
