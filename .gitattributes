@@ -2,3 +2,6 @@
 
 # made by uv, so a pull request folds it
 uv.lock linguist-generated=true
+
+# a case of CRLF, kept as written
+tests/cases/edge-crlf/** -text

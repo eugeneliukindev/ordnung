@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import dataclasses
-import enum
-import importlib.util  # noqa: WPS301 - it names importlib too
+import importlib.util
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, assert_never
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ class FormatterError(Exception):
         self.reason = reason
 
 
-class FormatterName(enum.StrEnum):
+class FormatterName(StrEnum):
     """The formatter a file goes through once ordnung changed it."""
 
     NONE = "none"
@@ -46,7 +46,7 @@ class FormatterName(enum.StrEnum):
     BLACK = "black"
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class Formatter:
     """A formatter run as a process: the code on its stdin, the code formatted on its stdout.
 

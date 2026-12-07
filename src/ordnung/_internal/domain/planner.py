@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import bisect
-import collections
-import dataclasses
-import enum
-import functools
-import graphlib
 import heapq
+from collections import defaultdict
+from dataclasses import dataclass, replace
+from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.conditions import Calls, Is, PassesModuleName
@@ -16,19 +14,19 @@ from ordnung._internal.domain.groups import APP, ENUM, IS_FIELD, LOGGER, InGroup
 from ordnung._internal.domain.member import Statement
 from ordnung._internal.domain.order import Sort
 from ordnung._internal.domain.rules import (
+    EnumHooksFirst,
+    KeepsOrderAmong,
+    NeverMovesUp,
     Reason,
     barriers,
-    enum_hooks_first,
     head_first,
-    keep_order_of,
     needed_at_import,
-    stays_below,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
-    from ordnung._internal.domain.body import Body, Owner
+    from ordnung._internal.domain.body import Body, BodyKind, Owner
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.member import Member
     from ordnung._internal.domain.order import ClassOrders, Order, Rank
@@ -36,20 +34,18 @@ if TYPE_CHECKING:
 
 
 type _Key = tuple[int, int, str, int]
+_IMPORTS = Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK)
+# a logger is made by its name alone: the order of calls is nothing to it
+_CALLS_AT_IMPORT = Calls() & ~InGroup(LOGGER)
+# a logger only names itself after the module, and an app finds its files by the name: neither imports the module
+_GIVEN_MODULE_NAME = PassesModuleName() & ~InGroup(LOGGER, APP)
 
 
-class Scope(enum.Enum):
-    """Where a member lives."""
-
-    MODULE = enum.auto()
-    CLASS = enum.auto()
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Move:
     """A member out of order: where it is, and the member it must come right after, if any."""
 
-    scope: Scope
+    body_kind: BodyKind
     name: str
     group: str
     line: int
@@ -58,7 +54,7 @@ class Move:
     after_group: str | None
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Hold:
     """Why a member stays below a member of a group that comes after its own: that member, and the rule."""
 
@@ -68,7 +64,7 @@ class Hold:
     reason: Reason
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Placement:
     """A member as ordnung places it: its body, its group, and what holds it, if anything."""
 
@@ -80,16 +76,16 @@ class Placement:
     hold: Hold | None
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Plan:
-    """The order decided for a body: the indices of its parts in order, the moves, and the placements."""
+    """What is decided for a body: the arrangement of its parts, the members that move, and where each goes."""
 
-    order: tuple[int, ...]
+    arrangement: tuple[int, ...]  # the indices of the parts of the body, in the order decided
     moves: tuple[Move, ...]
     placements: tuple[Placement, ...]  # in the order of the source
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Planner:
     """Decides the order of a body: by the order of the module, or by that of the first order of classes that fits."""
 
@@ -99,42 +95,40 @@ class Planner:
 
     def plan(self, body: Body) -> Plan:
         """The plan of a body, its classes and the members that need each other at import kept apart."""
-        shared: tuple[Rule, ...] = (
+        safety: tuple[Rule, ...] = (
             head_first,
             needed_at_import,
             barriers,
-            functools.partial(keep_order_of, Reason.IMPORT_ORDER, Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK)),
-            functools.partial(keep_order_of, Reason.REGISTRATION_ORDER, self.registers),
-            # a logger is made by its name alone: the module, or the order of calls, is nothing to it; an app takes
-            # the name to find its files, and may read what the calls above it made
-            functools.partial(keep_order_of, Reason.CALL_ORDER, Calls() & ~InGroup(LOGGER)),
-            functools.partial(stays_below, Reason.OWN_MODULE, PassesModuleName() & ~InGroup(LOGGER, APP)),
+            KeepsOrderAmong(_IMPORTS, Reason.IMPORT_ORDER),
+            KeepsOrderAmong(self.registers, Reason.REGISTRATION_ORDER),
+            KeepsOrderAmong(_CALLS_AT_IMPORT, Reason.CALL_ORDER),
+            NeverMovesUp(_GIVEN_MODULE_NAME, Reason.OWN_MODULE),
         )
 
         if body.owner is None:
-            return _plan_of(body, self.module_order, shared, order_name=None)
+            return _plan_of(body, self.module_order, safety, order_name=None)
 
         class_order = self.class_orders.order_for(body.owner.member)
 
-        if class_order.assignments_are_fields or ENUM.holds(body.owner.member):
+        if class_order.assignments_are_fields or ENUM.fits(body.owner.member):
             assignments = {Statement.ASSIGNMENT, Statement.ANNOTATION}
             parts = [
-                dataclasses.replace(part, member=dataclasses.replace(member, assignments_are_fields=True))
+                replace(part, member=replace(member, assignments_are_fields=True))
                 if (member := part.member) is not None and member.statement in assignments
                 else part
                 for part in body.parts
             ]
-            body = dataclasses.replace(body, parts=tuple(parts))
+            body = replace(body, parts=tuple(parts))
 
         rules: tuple[Rule, ...] = (
-            *shared,
-            functools.partial(keep_order_of, Reason.FIELD_ORDER, IS_FIELD),
-            functools.partial(enum_hooks_first, IS_FIELD),
+            *safety,
+            KeepsOrderAmong(IS_FIELD, Reason.FIELD_ORDER),
+            EnumHooksFirst(IS_FIELD),
         )
         return _plan_of(body, class_order.order, rules, order_name=class_order.name)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class _Ranked:
     """A member that may move, with the place its group gives it."""
 
@@ -142,7 +136,7 @@ class _Ranked:
     rank: Rank
 
 
-def topological_order(  # noqa: WPS210 - the sort and the heap of what is free, side by side
+def _topological_order(  # noqa: WPS210 - the sort and the heap of what is free, side by side
     ranks: Sequence[_Ranked | None],
     constraints: Sequence[Constraint],
     reads: Collection[tuple[int, int]],
@@ -156,7 +150,7 @@ def topological_order(  # noqa: WPS210 - the sort and the heap of what is free, 
     positions = _calls_first(ranks, reads)
     keys = [_key(ranked, early=early[index], position=positions[index]) for index, ranked in enumerate(ranks)]
 
-    sorter: graphlib.TopologicalSorter[int] = graphlib.TopologicalSorter(dict.fromkeys(range(len(ranks)), ()))
+    sorter: TopologicalSorter[int] = TopologicalSorter(dict.fromkeys(range(len(ranks)), ()))
     for constraint in constraints:
         sorter.add(constraint.after, constraint.before)
     sorter.prepare()
@@ -173,7 +167,7 @@ def topological_order(  # noqa: WPS210 - the sort and the heap of what is free, 
     return ordered
 
 
-def longest_increasing(sequence: Sequence[int]) -> set[int]:
+def _longest_increasing(sequence: Sequence[int]) -> set[int]:
     """The numbers of a longest increasing subsequence."""
     tails: list[int] = []  # the position in `sequence` of the smallest tail of a run of each length
     previous: list[int | None] = [None for _ in sequence]
@@ -198,11 +192,11 @@ def longest_increasing(sequence: Sequence[int]) -> set[int]:
 def _plan_of(body: Body, order: Order, rules: Sequence[Rule], *, order_name: str | None) -> Plan:
     ranks = [None if (member := part.member) is None else _Ranked(member, order.rank(member)) for part in body.parts]
     constraints = [constraint for rule in rules for constraint in rule(body)]
-    ordered = topological_order(ranks, constraints, body.reads)
+    ordered = _topological_order(ranks, constraints, body.reads)
 
     return Plan(
-        order=tuple(ordered),
-        moves=tuple(_moves(body, ranks, ordered, scope=Scope.MODULE if body.owner is None else Scope.CLASS)),
+        arrangement=tuple(ordered),
+        moves=tuple(_moves(body, ranks, ordered)),
         placements=tuple(_placements(body, ranks, constraints, order_name=order_name)),
     )
 
@@ -211,11 +205,9 @@ def _moves(  # noqa: WPS231 - a move is read off the members around it
     body: Body,
     ranks: Sequence[_Ranked | None],
     ordered: Sequence[int],
-    *,
-    scope: Scope,
 ) -> list[Move]:
     """The members outside the longest run that kept its order, each against the member it now follows."""
-    kept = longest_increasing(ordered)
+    kept = _longest_increasing(ordered)
     moves: list[Move] = []
     for position, index in enumerate(ordered):
         ranked = ranks[index]
@@ -225,7 +217,7 @@ def _moves(  # noqa: WPS231 - a move is read off the members around it
         previous = ranks[ordered[position - 1]] if position else None
         moves.append(
             Move(
-                scope=scope,
+                body_kind=body.kind,
                 name=ranked.member.name,
                 group=ranked.rank.group,
                 line=body.parts[index].line,
@@ -325,7 +317,7 @@ def _calls_first(  # noqa: WPS210 - the groups, who reads whom, and the walk dow
         for index, ranked in enumerate(ranks)
         if ranked is not None and ranked.rank.sort is Sort.CALLS
     }
-    read: dict[int, list[int]] = collections.defaultdict(list)  # by a member, those of its group it reads
+    read: dict[int, list[int]] = defaultdict(list)  # by a member, those of its group it reads
     for definer, user in sorted(reads):
         if definer in group_of and group_of[definer] == group_of.get(user):
             read[user].append(definer)

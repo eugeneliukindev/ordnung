@@ -1,83 +1,60 @@
-"""What a unit of a body needs defined above it as the module is imported."""
+"""Which part of a body needs which defined above it as the module is imported, and which reads which at all."""
 
 from __future__ import annotations
 
-import collections
-import enum
+import ast
+import bisect
+from collections import defaultdict
 from typing import TYPE_CHECKING
 
-import libcst.matchers  # noqa: WPS301 - a submodule of libcst, named in full
-import libcst.metadata  # noqa: WPS301 - it names libcst too
-
-from ordnung._internal.source.members import bound_names
-from ordnung._internal.source.units import Unit
+from ordnung._internal.source.code_parts import CodePart
+from ordnung._internal.source.scopes import ScopeKind
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Sequence
 
-    from ordnung._internal.source.units import Section
-
-
-class TargetVersion(enum.StrEnum):
-    """The oldest Python the code runs on."""
-
-    PY312 = "py312"
-    PY313 = "py313"
-    PY314 = "py314"
-    PY315 = "py315"
-
-    @property
-    def minor(self) -> int:
-        """The minor version: 12 of `py312`."""
-        return int(self.value.removeprefix("py3"))
-
-    @property
-    def lazy_annotations(self) -> bool:
-        """Whether Python evaluates annotations only when they are read: from 3.14 on, by PEP 649."""
-        return self not in {TargetVersion.PY312, TargetVersion.PY313}
+    from ordnung._internal.source.code_parts import CodeSection
+    from ordnung._internal.source.scopes import Access, Scope, Scopes
 
 
-class _PartIndex:
-    """Which part of a body a node is in."""
+class PartsByLine:
+    """Which part of a body holds a line, by the lines of its statements, the decorators of a definition among them."""
 
-    __slots__ = ("_index_of", "_parent_of", "_statements")
+    __slots__ = ("_firsts", "_spans")
 
-    def __init__(
-        self,
-        parts: Sequence[Unit | Section],
-        parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
-    ) -> None:
-        self._parent_of = parent_of
-
-        self._statements = [
-            (statement, index)
+    def __init__(self, parts: Sequence[CodePart | CodeSection]) -> None:
+        """Take the parts and sections a body was cut into."""
+        self._spans = sorted(
+            (stretch.first, stretch.last, index)
             for index, part in enumerate(parts)
-            if isinstance(part, Unit)
-            for statement in part.statements
-        ]
-        self._index_of: dict[libcst.CSTNode, int] = dict(self._statements)
+            if isinstance(part, CodePart)
+            for stretch in part.stretches
+        )
+        self._firsts = [first for first, _, _ in self._spans]
 
-    def statements(self) -> Iterable[tuple[libcst.BaseStatement, int]]:
-        """Each statement of a unit, with the index of its part."""
-        return self._statements
+    @property
+    def bounds(self) -> tuple[int, int]:
+        """The first line of the parts and the last."""
+        return self._firsts[0], max(last for _, last, _ in self._spans)
 
-    def part_of(self, node: libcst.CSTNode) -> int | None:
-        """The index of the part the node is in, or `None` for a node outside the units of the body."""
-        current: libcst.CSTNode | None = node
-        while current is not None and current not in self._index_of:
-            current = self._parent_of(current)
-        return None if current is None else self._index_of[current]
+    def holding(self, line: int) -> int | None:
+        """The index of the part a line is in; `None` for a line out of the parts of the body."""
+        position = bisect.bisect_right(self._firsts, line) - 1
+        if position < 0:  # pragma: no cover  # a name of a body is read or bound in its parts, from the first on
+            return None
+        _, last, index = self._spans[position]
+        return index if line <= last else None
 
 
-def needs(  # noqa: WPS231 - each kind of read, decided in place
-    parts: Sequence[Unit | Section],
-    scope: libcst.metadata.Scope,
+def needs(
+    parts: Sequence[CodePart | CodeSection],
+    scope: Scope,
+    scopes: Scopes,
     *,
-    parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
     eager_annotations: bool,
-    registers: Callable[[libcst.FunctionDef], bool],
+    registers: Callable[[ast.FunctionDef | ast.AsyncFunctionDef], bool],
 ) -> set[tuple[int, int]]:
-    """The pairs of indices of `parts`, each a unit and a later one that needs a name it defines at import.
+    """The pairs of indices of `parts`, each a part and a later one that needs a name it defines at import.
 
     A name is needed at import when it is read in the body itself or in a class inside it, not in a function: there
     it is read only once the function is called. A function or a class read at import may be called: the names its
@@ -85,94 +62,85 @@ def needs(  # noqa: WPS231 - each kind of read, decided in place
     it annotates (`eager_annotations`), when it annotates a field of a class, which a library may read as the class
     is made, or when it annotates a function whose decorator may read it as it registers the function (`registers`).
     """
-    index = _PartIndex(parts, parent_of)
-    eager: dict[int, set[int]] = collections.defaultdict(set)
-    lazy: dict[int, set[int]] = collections.defaultdict(set)
-
-    for definer, access in _accesses(scope, index):
-        user = index.part_of(access.node)
-        if user is None or user == definer:
-            continue
+    eager: dict[int, set[int]] = defaultdict(set)
+    lazy: dict[int, set[int]] = defaultdict(set)
+    for definer, user, access in _reads(parts, scope, scopes):
         if not _runs_at_import(access, scope):
             lazy[user].add(definer)
-        elif not access.is_annotation or _counts_at_import(access, parent_of, eager_annotations, registers):
+        elif access.annotation_of is None or _counts_at_import(
+            access, eager_annotations=eager_annotations, registers=registers
+        ):
             eager[user].add(definer)
 
     # a class that calls a function of its own body as it is made runs that function at import
-    for caller, part in enumerate(parts):
-        if isinstance(part, Unit) and _calls_own_function(part.statements[0]):
-            eager[caller] |= lazy[caller]
+    own_callers = [
+        index for index, part in enumerate(parts) if isinstance(part, CodePart) and _calls_own_function(part)
+    ]
+    for caller in own_callers:
+        eager[caller] |= lazy[caller]
 
     # a name defined below the one that reads it at import fails already: there is no order to keep
-    return {(needed, user) for user in eager for needed in _closure(eager[user], lazy) if needed < user}
+    return {(needed, reader) for reader in eager for needed in _closure(eager[reader], lazy) if needed < reader}
 
 
 def reads(
-    parts: Sequence[Unit | Section],
-    scope: libcst.metadata.Scope,
+    parts: Sequence[CodePart | CodeSection],
+    scope: Scope,
+    scopes: Scopes,
     *,
-    parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
-    owners: frozenset[str],
+    receivers: frozenset[str],
 ) -> set[tuple[int, int]]:
-    """The pairs of indices of `parts`, each a unit and another that reads what it defines, at import or later.
+    """The pairs of indices of `parts`, each a part and another that reads what it defines, at import or later.
 
-    A unit reads a name the body defines, or an attribute of one of `owners`, such as `self.save` in a class.
+    A part reads a name the body defines, or an attribute of one of `receivers`, such as `self.save` in a class.
     """
-    index = _PartIndex(parts, parent_of)
-    found = {
-        (definer, user)
-        for definer, access in _accesses(scope, index)
-        if (user := index.part_of(access.node)) is not None and user != definer
-    }
-    if not owners:
+    found = {(definer, user) for definer, user, _ in _reads(parts, scope, scopes)}
+    if not receivers:
         return found
 
-    definers = {name: definer for statement, definer in index.statements() for name in bound_names(statement)}
-    owned = libcst.matchers.Attribute(value=libcst.matchers.OneOf(*map(libcst.matchers.Name, owners)))
-    return found | {
-        (definer, user)
-        for statement, user in index.statements()
-        for node in libcst.matchers.findall(statement, owned)
-        if (definer := definers.get(libcst.ensure_type(node, libcst.Attribute).attr.value, user)) != user
-    }
+    return found | _attribute_reads(parts, scopes, receivers=receivers)
 
 
-def _accesses(
-    scope: libcst.metadata.Scope,
-    index: _PartIndex,
-) -> Iterator[tuple[int, libcst.metadata.Access]]:
-    """Each read of a name the body defines, with the part that defines it; a quoted annotation reads nothing."""
-    for assignment in scope.assignments:
-        definer = index.part_of(assignment.node) if isinstance(assignment, libcst.metadata.Assignment) else None
-        if definer is not None:  # pragma: no branch  # each name of the scope is bound in a unit of the body
-            yield from (
-                (definer, access)
-                for access in assignment.references
-                if not isinstance(access.node, libcst.SimpleString)
+def _reads(
+    parts: Sequence[CodePart | CodeSection],
+    scope: Scope,
+    scopes: Scopes,
+) -> list[tuple[int, int, Access]]:
+    """Each read of a name the body defines by another part: the part that defines it, the one that reads it, the read."""
+    by_line = PartsByLine(parts)
+    found: list[tuple[int, int, Access]] = []
+    for access, bindings in scopes.reads_of(scope):
+        user = by_line.holding(access.line)
+        definers = {by_line.holding(binding.line) for binding in bindings}
+        found += [
+            (definer, user, access)
+            for definer in definers
+            if definer is not None and user is not None and user != definer
+        ]
+    return found
+
+
+def _calls_own_function(code_part: CodePart) -> bool:
+    """Whether a part is a class that calls, in its body and not in a function of it, a function its body defines."""
+    match code_part.stretches[0].written:
+        case [ast.ClassDef(body=body)]:
+            functions = {inner.name for inner in body if isinstance(inner, ast.FunctionDef | ast.AsyncFunctionDef)}
+            calls = (
+                node
+                for inner in body
+                if not isinstance(inner, ast.FunctionDef | ast.AsyncFunctionDef)
+                for node in ast.walk(inner)
             )
-
-
-def _calls_own_function(statement: libcst.BaseStatement) -> bool:
-    """Whether a class calls, in its body and not in a function of it, a function its body defines."""
-    if not isinstance(statement, libcst.ClassDef) or not isinstance(statement.body, libcst.IndentedBlock):
-        return False
-
-    body = statement.body.body
-    functions = {inner.name.value for inner in body if isinstance(inner, libcst.FunctionDef)}
-    calls = (
-        call
-        for inner in body
-        if not isinstance(inner, libcst.FunctionDef)
-        for call in libcst.matchers.findall(inner, libcst.matchers.Call(func=libcst.matchers.Name()))
-    )
-    return any(
-        isinstance(call, libcst.Call) and isinstance(call.func, libcst.Name) and call.func.value in functions
-        for call in calls
-    )
+            return any(
+                isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in functions
+                for call in calls
+            )
+        case _:
+            return False
 
 
 def _closure(definers: set[int], lazy: dict[int, set[int]]) -> set[int]:
-    """The units needed through what each needed unit reads in its functions, which may be called at import."""
+    """The parts needed through what each needed part reads in its functions, which may be called at import."""
     needed: set[int] = set()
     pending = list(definers)
     while pending:
@@ -184,11 +152,11 @@ def _closure(definers: set[int], lazy: dict[int, set[int]]) -> set[int]:
     return needed
 
 
-def _runs_at_import(access: libcst.metadata.Access, body: libcst.metadata.Scope) -> bool:
+def _runs_at_import(access: Access, body: Scope) -> bool:
     """Whether a name is read as the body runs: in the body, or in a class or a comprehension inside it."""
-    scope = access.scope
-    while scope is not body and scope.parent is not scope:  # the scope of the built-ins is its own parent
-        if isinstance(scope, libcst.metadata.FunctionScope):
+    scope: Scope | None = access.scope
+    while scope is not None and scope is not body:
+        if scope.kind is ScopeKind.FUNCTION:
             return False
         scope = scope.parent
 
@@ -196,31 +164,35 @@ def _runs_at_import(access: libcst.metadata.Access, body: libcst.metadata.Scope)
 
 
 def _counts_at_import(
-    access: libcst.metadata.Access,
-    parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
-    eager_annotations: bool,  # noqa: FBT001 - a fact of the module, passed on
-    registers: Callable[[libcst.FunctionDef], bool],
+    access: Access,
+    *,
+    eager_annotations: bool,
+    registers: Callable[[ast.FunctionDef | ast.AsyncFunctionDef], bool],
 ) -> bool:
-    node: libcst.CSTNode | None = access.node
-    while node is not None and not isinstance(node, libcst.Annotation):
-        node = parent_of(node)
-
-    owner = None if node is None else parent_of(node)
-    match owner:
-        case libcst.AnnAssign():
-            return eager_annotations or isinstance(access.scope, libcst.metadata.ClassScope)
-        case libcst.Param() | libcst.FunctionDef():
-            function = _enclosing_function(owner, parent_of)
-            return eager_annotations or (function is not None and registers(function))
-        case _:  # pragma: no cover  # libcst puts an annotation on these alone
+    match access.annotation_of:
+        case ast.AnnAssign():
+            return eager_annotations or access.scope.kind is ScopeKind.CLASS
+        case ast.FunctionDef() | ast.AsyncFunctionDef() as function:
+            return eager_annotations or registers(function)
+        case _:  # pragma: no cover  # an access out of an annotation is not asked about
             return eager_annotations
 
 
-def _enclosing_function(
-    node: libcst.CSTNode,
-    parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
-) -> libcst.FunctionDef | None:
-    current: libcst.CSTNode | None = node
-    while current is not None and not isinstance(current, libcst.FunctionDef):
-        current = parent_of(current)
-    return current
+def _attribute_reads(
+    parts: Sequence[CodePart | CodeSection],
+    scopes: Scopes,
+    *,
+    receivers: frozenset[str],
+) -> set[tuple[int, int]]:
+    """The pairs of a part and another that reads an attribute of `receivers` it defines, as `self.save`."""
+    definers = {
+        name: index for index, part in enumerate(parts) if isinstance(part, CodePart) for name in part.bound_names
+    }
+    by_line = PartsByLine(parts)
+
+    found: set[tuple[int, int]] = set()
+    for read in scopes.attribute_reads(*by_line.bounds):
+        user, definer = by_line.holding(read.line), definers.get(read.attribute)
+        if read.receiver in receivers and user is not None and definer is not None and definer != user:
+            found.add((definer, user))
+    return found

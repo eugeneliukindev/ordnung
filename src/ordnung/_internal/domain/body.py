@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-import dataclasses
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ordnung._internal.domain.member import Member
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class BodyKind(StrEnum):
+    """What a body is the body of: a module or a class."""
+
+    MODULE = "module"
+    CLASS = "class"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Part:
     """A part of a body: a unit that may move, a unit that stays where it is, or the comments that head a section."""
 
@@ -19,7 +27,7 @@ class Part:
     column: int
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Owner:
     """The class a body is of."""
 
@@ -28,13 +36,18 @@ class Owner:
     member: Member  # the class itself, as a member of the body around it
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Body:
     """The body of a module or of a class, in the order of the source."""
 
     owner: Owner | None  # `None` for the module
     parts: tuple[Part, ...]
-    needs: frozenset[tuple[int, int]]  # indices of `parts`: a unit, and a later one that needs it at import
-    reads: frozenset[tuple[int, int]] = (
-        frozenset()
-    )  # indices of `parts`: a unit, and another that reads what it defines
+    # indices of `parts`: a part, and a later one that needs it at import
+    needs: frozenset[tuple[int, int]]
+    # indices of `parts`: a part, and another that reads what it defines, at import or later
+    reads: frozenset[tuple[int, int]] = frozenset()
+
+    @property
+    def kind(self) -> BodyKind:
+        """Whether the body is that of the module or of a class."""
+        return BodyKind.MODULE if self.owner is None else BodyKind.CLASS

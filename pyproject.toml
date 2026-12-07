@@ -1,6 +1,6 @@
 [project]
 name = "ordnung"
-version = "0.1.0"
+version = "0.2.0"
 description = "Puts the members of Python modules and classes in the order you configure: a check and a fix"
 readme = "README.md"
 requires-python = ">=3.12,<3.16"  # each new Python is added once the tests pass on it
@@ -25,11 +25,8 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Typing :: Typed",
 ]
-dependencies = [  # libcst and msgspec: a floor for each Python, the first release with wheels for it
+dependencies = [  # msgspec: a floor for each Python, the first release with wheels for it
     "click>=8.2.0,<9",
-    "libcst>=1.6.0,<2; python_version < '3.14'",
-    "libcst>=1.8.4,<2; python_version == '3.14'",
-    "libcst>=1.9.0,<2; python_version >= '3.15'",
     "msgspec[toml]>=0.19.0,<1; python_version < '3.14'",  # toml: the writer of --show-settings
     "msgspec[toml]>=0.20.0,<1; python_version == '3.14'",
     "msgspec[toml]>=0.22.0,<1; python_version >= '3.15'",
@@ -123,13 +120,14 @@ DEP002 = ["black", "ruff"]  # each run as a process: black never imported, ruff 
 select = ["WPS", "E99"]
 ignore = [
     "WPS111",
+    "WPS301",  # a submodule is imported by its full name, as importlib.util, and called by it
     "WPS410",
     "WPS501",
 ]
 exclude = [".git", ".venv", "__pycache__"]
 doctests = true
 
-# The tree of libcst is matched by patterns, whose lines read deep; as in pashe.
+# The tree of `ast` is matched by patterns, whose lines read deep; as in pashe.
 max-line-complexity = 21
 # A function is as long as one step it takes: split only to fit a count, it makes the reader jump.
 max-local-variables = 9
@@ -144,16 +142,18 @@ per-file-ignores = [
     "src/ordnung/_internal/domain/groups.py: WPS235",
     "src/ordnung/_internal/source/members.py: WPS202",  # a function for each kind of statement
     "src/ordnung/_internal/domain/planner.py: WPS201, WPS202",  # the plan and the sort it rests on
-    "src/ordnung/_internal/source/file.py: WPS201",  # the reader and the writer of a file, over libcst
-    "src/ordnung/_internal/cli/commands.py: WPS201, WPS202",  # the commands and the steps they share
+    "src/ordnung/_internal/source/file.py: WPS201, WPS202",  # the reader and the writer of a file
+    "src/ordnung/_internal/cli/commands.py: WPS201, WPS202, WPS235",  # the commands, and all they print
+    "src/ordnung/_internal/cli/files.py: WPS201",  # the run of a command: the config, the files, the cache, the output
     "src/ordnung/_internal/app/run.py: WPS201",  # the run, where the parts of ordnung meet
     # the orders of the presets, written out as the user writes them
     "src/ordnung/_internal/config/presets.py: WPS226",
     "src/ordnung/_internal/config/schema.py: WPS202",  # the tables of the config, and how the user writes them
+    "src/ordnung/_internal/config/files.py: WPS202",  # each step of finding a config and reading its TOML
     "src/ordnung/_internal/config/builder.py: WPS201, WPS202",  # it turns each table into the object of the domain it stands for
-    "src/ordnung/_internal/cli/report.py: WPS202",  # each format, and the words of each reason
+    "src/ordnung/_internal/cli/report.py: WPS201, WPS202",  # what every command prints, in each format
     # a rule for each kind of statement that moves or goes with another
-    "src/ordnung/_internal/source/units.py: WPS202",
+    "src/ordnung/_internal/source/code_parts.py: WPS202",
 ]
 
 # The modules of ordnung import one another one way; `just lint` checks them.

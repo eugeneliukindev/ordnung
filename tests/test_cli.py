@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner, Result
 
-from ordnung._internal.app import run
-from ordnung._internal.cli import commands
+from ordnung._internal.cli.commands import commands, main
+from ordnung._internal.core.reorder import reorder
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from ordnung._internal.core.reorder import Reordered, Settings
 
 OUT_OF_ORDER = "def run():\n    pass\n\n\nLIMIT = 1\n"
 IN_ORDER = "LIMIT = 1\n\n\ndef run():\n    pass\n"
@@ -173,8 +175,36 @@ def test_file_that_is_no_python_fails_run_but_not_others(project: Path) -> None:
     result = _run("check")
 
     assert result.exit_code == 2
-    assert "broken.py:1:1: error:" in result.stderr
+    assert "broken.py:1:12: error: invalid syntax" in result.stderr
     assert "ORD001" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("config", "files"),
+    [
+        pytest.param("", "app.py\nclean.py\npkg/kept.py\n", id="gitignore-respected"),
+        pytest.param(
+            "respect-gitignore = false\n",
+            "app.py\nclean.py\ngenerated/model.py\npkg/kept.py\npkg/local.py\n",
+            id="gitignore-off",
+        ),
+    ],
+)
+def test_show_files_leaves_out_what_gitignore_ignores(project: Path, config: str, files: str) -> None:
+    (project / "ordnung.toml").write_text(config)
+    (project / ".gitignore").write_text("generated/\n")
+    (project / "generated").mkdir()
+    (project / "generated" / "model.py").write_text(IN_ORDER)
+    (project / "pkg").mkdir()
+    (project / "pkg" / ".gitignore").write_text("local.py\n")
+    (project / "pkg" / "local.py").write_text(IN_ORDER)
+    (project / "pkg" / "kept.py").write_text(IN_ORDER)
+    (project / ".nox").mkdir()
+    (project / ".nox" / "env.py").write_text(IN_ORDER)
+
+    result = _run("check", "--show-files")
+
+    assert result.stdout == files
 
 
 @pytest.mark.parametrize(
@@ -296,6 +326,40 @@ def test_version_names_installed_version() -> None:
     assert result.stdout.startswith("ordnung 0.")
 
 
+def test_file_in_order_is_not_read_again(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _run("check")
+    read: list[bytes] = []
+
+    def counted(source: bytes, settings: Settings) -> Reordered:
+        read.append(source)
+        return reorder(source, settings)
+
+    monkeypatch.setattr("ordnung._internal.app.run.reorder", counted)
+
+    result = _run("check")
+
+    assert (result.exit_code, read) == (1, [(project / "app.py").read_bytes()])
+
+
+def test_no_cache_writes_no_cache(project: Path) -> None:
+    _run("check", "--no-cache")
+
+    assert not (project / ".ordnung_cache").exists()
+
+
+def test_broken_cache_is_written_again(project: Path) -> None:
+    _run("check")
+    entries = next((project / ".ordnung_cache").rglob("in-order.json"))
+    entries.write_text("not json")
+
+    _run("check")
+
+    assert (list(json.loads(entries.read_text())), (project / ".ordnung_cache" / ".gitignore").exists()) == (
+        ["clean.py"],
+        True,
+    )
+
+
 def test_bug_is_reported_with_exit_code_2(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -304,11 +368,11 @@ def test_bug_is_reported_with_exit_code_2(
     def broken(*_: object) -> object:
         raise RuntimeError
 
-    monkeypatch.setattr(run, "reorder", broken)
+    monkeypatch.setattr("ordnung._internal.app.run.reorder", broken)
     monkeypatch.setattr(sys, "argv", ["ordnung", "check", str(project / "app.py")])
 
     with pytest.raises(SystemExit) as stopped:
-        commands.main()
+        main()
 
     assert (stopped.value.code, "this is a bug of ordnung" in capsys.readouterr().err) == (2, True)
 
@@ -358,8 +422,8 @@ def test_groups_of_file_that_is_no_python_fails(project: Path) -> None:
 
     result = _run("groups", "broken.py")
 
-    assert (result.exit_code, "broken.py:1:1: error:" in result.stderr) == (2, True)
+    assert (result.exit_code, "broken.py:1:12: error: invalid syntax" in result.stderr) == (2, True)
 
 
 def _run(*arguments: str, stdin: str | None = None) -> Result:
-    return CliRunner().invoke(commands.commands, arguments, input=stdin)
+    return CliRunner().invoke(commands, arguments, input=stdin)

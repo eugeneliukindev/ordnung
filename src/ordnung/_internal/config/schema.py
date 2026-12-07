@@ -2,19 +2,47 @@
 
 from __future__ import annotations
 
-import enum
+from enum import StrEnum
 
 import msgspec
 
 from ordnung._internal.domain.member import Visibility
 from ordnung._internal.domain.order import Sort
 from ordnung._internal.outside.formatters import FormatterName
-from ordnung._internal.source.names import TargetVersion
-from ordnung._internal.source.units import SectionComments
+from ordnung._internal.source.code_parts import SectionComments
+from ordnung._internal.source.file import TargetVersion
 
 PRESET_ORDER = "..."  # in a `group-order`: the places of the preset it does not list, in their order
 NAME_SLOT = "name:"  # `name:save` in a `group-order`: a group of that one name, with no table
 REST = "*"  # in a `group-order`: the members of no group it lists
+EXCLUDE = (  # what ruff leaves out by default: tools, caches and environments
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".git-rewrite",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pyenv",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    ".vscode",
+    "__pypackages__",
+    "_build",
+    "buck-out",
+    "build",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "venv",
+)
 SAFE_DECORATORS = (
     "abc.abstractmethod",
     "attrs.define",
@@ -46,14 +74,14 @@ SAFE_DECORATORS = (
 _CLASS = "class"
 
 
-class PlainAssignments(enum.StrEnum):
+class PlainAssignments(StrEnum):
     """What an assignment with no annotation is in a class: a variable of the class, or a field of its instances."""
 
     CLASS_VARIABLE = "class-variable"
     FIELD = "field"
 
 
-class Preset(enum.StrEnum):
+class Preset(StrEnum):
     """A whole order of the members of a module and of a class, ready to take."""
 
     ORDNUNG = "ordnung"
@@ -61,7 +89,7 @@ class Preset(enum.StrEnum):
     CCE = "cce"
 
 
-class BuiltinOrder(enum.StrEnum):
+class BuiltinOrder(StrEnum):
     """An order of classes ordnung ships, for the classes of one sort."""
 
     DJANGO = "django"
@@ -137,7 +165,8 @@ class ClassTable(_Table, frozen=True, omit_defaults=True):
     group_order: tuple[str | NestedOrderTable, ...] | None = None  # `None`: that of the preset
     groups: dict[str, GroupTable] = msgspec.field(default_factory=dict[str, GroupTable])
     builtin: tuple[BuiltinOrder, ...] = ()
-    overrides: tuple[ClassOrderTable, ...] = ()  # the first whose `match` fits a class wins
+    # `class.overrides` of the config; the first whose `match` fits a class wins
+    class_orders: tuple[ClassOrderTable, ...] = msgspec.field(default=(), name="overrides")
 
 
 class SettingsTable(_Table, frozen=True):
@@ -148,8 +177,9 @@ class SettingsTable(_Table, frozen=True):
 
     target_version: TargetVersion = TargetVersion.PY312
 
-    exclude: tuple[str, ...] = (".git", ".venv", "build", "dist")  # patterns of `.gitignore`
+    exclude: tuple[str, ...] = EXCLUDE  # patterns of `.gitignore`
     extend_exclude: tuple[str, ...] = ()
+    respect_gitignore: bool = True  # what `.gitignore` files ignore is left out too
 
     section_comments: SectionComments = SectionComments.BARRIER
     sort: Sort = Sort.SOURCE
@@ -161,10 +191,11 @@ class SettingsTable(_Table, frozen=True):
     module: ModuleTable = msgspec.field(default_factory=ModuleTable)
     class_: ClassTable = msgspec.field(default_factory=ClassTable, name=_CLASS)
 
-    overrides: tuple[OverrideTable, ...] = ()  # each later one over those before it
+    # `overrides` of the config; each later one over those before it
+    file_overrides: tuple[FileOverrideTable, ...] = msgspec.field(default=(), name="overrides")
 
 
-class OverrideTable(_Table, frozen=True, omit_defaults=True):
+class FileOverrideTable(_Table, frozen=True, omit_defaults=True):
     """Settings for the files of some patterns of `.gitignore`, from the directory of the config."""
 
     files: tuple[str, ...]

@@ -12,6 +12,9 @@ def run():
     pass
 
 
+TIMEOUT = 2  # moves, so the file is written with the class it skips
+
+
 # ordnung: off
 B = 2
 def stay():

@@ -9,9 +9,10 @@ below that, `mangled-<group>`.
 
 from __future__ import annotations
 
-import dataclasses
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
 
+from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
     Annotated,
     Assigned,
@@ -57,13 +58,13 @@ _BINARY_OPERATORS = (
 )
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class BuiltinGroup:
     """A built-in group, a node of the tree of groups."""
 
     name: str
     parent: BuiltinGroup | None
-    fits: Condition
+    condition: Condition  # what sets the group apart from its parent
     variant_of: BuiltinGroup | None = None  # the group whose members of one kind of name it holds, as `_x` or `_x_`
 
     @property
@@ -73,31 +74,31 @@ class BuiltinGroup:
             return self.variant_of.depth
         return 0 if self.parent is None else self.parent.depth + 1
 
-    def holds(self, member: Member) -> bool:
-        """Whether a member is of the group: it fits the group and each group above it."""
-        return (self.parent is None or self.parent.holds(member)) and self.fits.fits(member)
+    def fits(self, member: Member) -> bool:
+        """Whether a member is of the group: it meets the condition of the group and of each group above it."""
+        return (self.parent is None or self.parent.fits(member)) and self.condition.fits(member)
 
 
-_DOCSTRING = BuiltinGroup(name="docstring", parent=None, fits=Is(Statement.DOCSTRING))
+_DOCSTRING = BuiltinGroup(name="docstring", parent=None, condition=Is(Statement.DOCSTRING))
 _PRIVATE = Visible(Visibility.PRIVATE, Visibility.MANGLED)
 
 # Of a module.
-_IMPORT = BuiltinGroup(name="import", parent=None, fits=Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK))
-_FUTURE_IMPORT = BuiltinGroup(name="future-import", parent=_IMPORT, fits=Named("__future__"))
-_TYPE_CHECKING = BuiltinGroup(name="type-checking", parent=_IMPORT, fits=Is(Statement.TYPE_CHECKING_BLOCK))
+_IMPORT = BuiltinGroup(name="import", parent=None, condition=Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK))
+_FUTURE_IMPORT = BuiltinGroup(name="future-import", parent=_IMPORT, condition=Named("__future__"))
+_TYPE_CHECKING = BuiltinGroup(name="type-checking", parent=_IMPORT, condition=Is(Statement.TYPE_CHECKING_BLOCK))
 
 # Variables.
 _MODULE_VARIABLE = BuiltinGroup(
     name="variable",
     parent=None,
-    fits=Is(Statement.ASSIGNMENT, Statement.ANNOTATION, Statement.TYPE_ALIAS),
+    condition=Is(Statement.ASSIGNMENT, Statement.ANNOTATION, Statement.TYPE_ALIAS),
 )
-_DUNDER_VARIABLE = BuiltinGroup(name="dunder-variable", parent=_MODULE_VARIABLE, fits=Visible(Visibility.DUNDER))
+_DUNDER_VARIABLE = BuiltinGroup(name="dunder-variable", parent=_MODULE_VARIABLE, condition=Visible(Visibility.DUNDER))
 
 _TYPE_ALIAS = BuiltinGroup(
     name="type-alias",
     parent=_MODULE_VARIABLE,
-    fits=Is(Statement.TYPE_ALIAS)
+    condition=Is(Statement.TYPE_ALIAS)
     | Annotated("typing*.TypeAlias")
     | Assigned(
         "typing*.TypeAliasType",
@@ -115,21 +116,21 @@ _TYPE_ALIAS = BuiltinGroup(
 _TYPE_VAR = BuiltinGroup(
     name="type-var",
     parent=_TYPE_ALIAS,
-    fits=Assigned("typing*.TypeVar", "typing*.ParamSpec", "typing*.TypeVarTuple"),
+    condition=Assigned("typing*.TypeVar", "typing*.ParamSpec", "typing*.TypeVarTuple"),
 )
-_NEW_TYPE = BuiltinGroup(name="new-type", parent=_TYPE_ALIAS, fits=Assigned("typing*.NewType"))
+_NEW_TYPE = BuiltinGroup(name="new-type", parent=_TYPE_ALIAS, condition=Assigned("typing*.NewType"))
 
-_MODULE_CONSTANT = BuiltinGroup(name="constant", parent=_MODULE_VARIABLE, fits=UpperCase() | _FINAL)
-_ALIAS = BuiltinGroup(name="alias", parent=_MODULE_VARIABLE, fits=Is(Statement.ASSIGNMENT) & RefersToMember())
+_MODULE_CONSTANT = BuiltinGroup(name="constant", parent=_MODULE_VARIABLE, condition=UpperCase() | _FINAL)
+_ALIAS = BuiltinGroup(name="alias", parent=_MODULE_VARIABLE, condition=Is(Statement.ASSIGNMENT) & RefersToMember())
 LOGGER = BuiltinGroup(
     name="logger",
     parent=_MODULE_VARIABLE,
-    fits=Assigned("logging.getLogger", "structlog.get_logger", "structlog.stdlib.get_logger"),
+    condition=Assigned("logging.getLogger", "structlog.get_logger", "structlog.stdlib.get_logger"),
 )
 APP = BuiltinGroup(
     name="app",
     parent=_MODULE_VARIABLE,
-    fits=Assigned(
+    condition=Assigned(
         "fastapi*.FastAPI",
         "fastapi*.APIRouter",
         "flask*.Flask",
@@ -145,42 +146,42 @@ APP = BuiltinGroup(
 )
 
 # Classes.
-_CLASS = BuiltinGroup(name="class", parent=None, fits=Is(Statement.CLASS) | Assigned(*_FUNCTIONAL_CLASSES))
-_PROTOCOL = BuiltinGroup(name="protocol", parent=_CLASS, fits=Inherits("typing*.Protocol"))
-ENUM = BuiltinGroup(name="enum", parent=_CLASS, fits=Inherits("enum.*Enum", "enum.*Flag"))
-_EXCEPTION = BuiltinGroup(name="exception", parent=_CLASS, fits=Inherits("*Error", "*Exception", "*Warning"))
+_CLASS = BuiltinGroup(name="class", parent=None, condition=Is(Statement.CLASS) | Assigned(*_FUNCTIONAL_CLASSES))
+_PROTOCOL = BuiltinGroup(name="protocol", parent=_CLASS, condition=Inherits("typing*.Protocol"))
+ENUM = BuiltinGroup(name="enum", parent=_CLASS, condition=Inherits("enum.*Enum", "enum.*Flag"))
+_EXCEPTION = BuiltinGroup(name="exception", parent=_CLASS, condition=Inherits("*Error", "*Exception", "*Warning"))
 
 _TYPED_DICT = BuiltinGroup(
     name="typed-dict",
     parent=_CLASS,
-    fits=Inherits("typing*.TypedDict") | Assigned("typing*.TypedDict"),
+    condition=Inherits("typing*.TypedDict") | Assigned("typing*.TypedDict"),
 )
 _NAMED_TUPLE = BuiltinGroup(
     name="named-tuple",
     parent=_CLASS,
-    fits=Inherits("typing*.NamedTuple") | Assigned("typing*.NamedTuple", "collections.namedtuple"),
+    condition=Inherits("typing*.NamedTuple") | Assigned("typing*.NamedTuple", "collections.namedtuple"),
 )
 _DATACLASS = BuiltinGroup(
     name="dataclass",
     parent=_CLASS,
-    fits=DecoratedBy("dataclasses.dataclass", "attrs.*", "attr.s", "attr.attrs", "pydantic.dataclasses.dataclass"),
+    condition=DecoratedBy("dataclasses.dataclass", "attrs.*", "attr.s", "attr.attrs", "pydantic.dataclasses.dataclass"),
 )
 
 _ABSTRACT_CLASS = BuiltinGroup(
-    name="abstract-class", parent=_CLASS, fits=Inherits("abc.ABC") | Metaclass("abc.ABCMeta")
+    name="abstract-class", parent=_CLASS, condition=Inherits("abc.ABC") | Metaclass("abc.ABCMeta")
 )
-_METACLASS = BuiltinGroup(name="metaclass", parent=_CLASS, fits=Inherits("type", "abc.ABCMeta", "enum.EnumType"))
+_METACLASS = BuiltinGroup(name="metaclass", parent=_CLASS, condition=Inherits("type", "abc.ABCMeta", "enum.EnumType"))
 
 # Functions.
-_FUNCTION = BuiltinGroup(name="function", parent=None, fits=Is(Statement.FUNCTION))
-_DUNDER_FUNCTION = BuiltinGroup(name="dunder-function", parent=_FUNCTION, fits=Visible(Visibility.DUNDER))
-_FIXTURE_FUNCTION = BuiltinGroup(name="fixture", parent=_FUNCTION, fits=_FIXTURE)
-_TEST_FUNCTION = BuiltinGroup(name="test", parent=_FUNCTION, fits=Named("test*"))
-_DEPRECATED_FUNCTION = BuiltinGroup(name="deprecated", parent=_FUNCTION, fits=_DEPRECATED)
+_FUNCTION = BuiltinGroup(name="function", parent=None, condition=Is(Statement.FUNCTION))
+_DUNDER_FUNCTION = BuiltinGroup(name="dunder-function", parent=_FUNCTION, condition=Visible(Visibility.DUNDER))
+_FIXTURE_FUNCTION = BuiltinGroup(name="fixture", parent=_FUNCTION, condition=_FIXTURE)
+_TEST_FUNCTION = BuiltinGroup(name="test", parent=_FUNCTION, condition=Named("test*"))
+_DEPRECATED_FUNCTION = BuiltinGroup(name="deprecated", parent=_FUNCTION, condition=_DEPRECATED)
 _ENDPOINT = BuiltinGroup(
     name="endpoint",
     parent=_FUNCTION,
-    fits=DecoratedBy(
+    condition=DecoratedBy(
         *(f"*.{method}" for method in ("get", "post", "put", "patch", "delete", "head", "options", "trace")),
         "*.route",
         "*.api_route",
@@ -192,10 +193,10 @@ _ENDPOINT = BuiltinGroup(
     ),
 )
 
-_MAIN_BLOCK = BuiltinGroup(name="main-block", parent=None, fits=Is(Statement.MAIN))
+_MAIN_BLOCK = BuiltinGroup(name="main-block", parent=None, condition=Is(Statement.MAIN))
 
 _MODULE_PRIVATE = tuple(
-    BuiltinGroup(name=f"private-{group.name}", parent=group, fits=_PRIVATE, variant_of=group)
+    BuiltinGroup(name=f"private-{group.name}", parent=group, condition=_PRIVATE, variant_of=group)
     for group in (
         _MODULE_VARIABLE,
         _TYPE_ALIAS,
@@ -267,33 +268,33 @@ IS_FIELD = (
 _IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | RefersToMember())
 
 # Fields and variables.
-_FIELD = BuiltinGroup(name="field", parent=None, fits=IS_FIELD)
+_FIELD = BuiltinGroup(name="field", parent=None, condition=IS_FIELD)
 _CLASS_VARIABLE = BuiltinGroup(
     name="class-variable",
     parent=None,
-    fits=Is(Statement.ASSIGNMENT, Statement.ANNOTATION) & ~IS_FIELD & ~_IS_METHOD_ASSIGNED,
+    condition=Is(Statement.ASSIGNMENT, Statement.ANNOTATION) & ~IS_FIELD & ~_IS_METHOD_ASSIGNED,
 )
-_CLASS_DUNDER_VARIABLE = BuiltinGroup(name="dunder-variable", parent=_CLASS_VARIABLE, fits=_SPECIAL)
+_CLASS_DUNDER_VARIABLE = BuiltinGroup(name="dunder-variable", parent=_CLASS_VARIABLE, condition=_SPECIAL)
 _SUNDER_VARIABLE = BuiltinGroup(
     name="sunder-variable",
     parent=_CLASS_DUNDER_VARIABLE,
-    fits=Visible(Visibility.SUNDER),
+    condition=Visible(Visibility.SUNDER),
     variant_of=_CLASS_DUNDER_VARIABLE,
 )
-_CLASS_CONSTANT = BuiltinGroup(name="constant", parent=_CLASS_VARIABLE, fits=UpperCase() | _FINAL)
+_CLASS_CONSTANT = BuiltinGroup(name="constant", parent=_CLASS_VARIABLE, condition=UpperCase() | _FINAL)
 
-_NESTED_CLASS = BuiltinGroup(name="nested-class", parent=None, fits=Is(Statement.CLASS))
+_NESTED_CLASS = BuiltinGroup(name="nested-class", parent=None, condition=Is(Statement.CLASS))
 
 # Methods.
 _METHOD = BuiltinGroup(
     name="method",
     parent=None,
-    fits=Is(Statement.FUNCTION) | _IS_METHOD_ASSIGNED,
+    condition=Is(Statement.FUNCTION) | _IS_METHOD_ASSIGNED,
 )
-_DUNDER_METHOD = BuiltinGroup(name="dunder-method", parent=_METHOD, fits=Visible(Visibility.DUNDER))
+_DUNDER_METHOD = BuiltinGroup(name="dunder-method", parent=_METHOD, condition=Visible(Visibility.DUNDER))
 
 _DUNDER_GROUPS = tuple(
-    BuiltinGroup(name=name, parent=_DUNDER_METHOD, fits=Named(*(f"__{method}__" for method in methods)))
+    BuiltinGroup(name=name, parent=_DUNDER_METHOD, condition=Named(*(f"__{method}__" for method in methods)))
     for name, methods in (
         ("lifecycle", ("new", "init", "post_init", "init_subclass", "class_getitem", "del")),
         ("representation", ("repr", "str", "format", "bytes")),
@@ -324,23 +325,23 @@ _DUNDER_GROUPS = tuple(
 _SUNDER_METHOD = BuiltinGroup(
     name="sunder-method",
     parent=_METHOD,
-    fits=Visible(Visibility.SUNDER),
+    condition=Visible(Visibility.SUNDER),
     variant_of=_METHOD,
 )
-_PROPERTY_KIND = BuiltinGroup(name="property", parent=_METHOD, fits=DecoratedBy(*_PROPERTY) | Assigned(*_PROPERTY))
-_CLASSMETHOD = BuiltinGroup(name="classmethod", parent=_METHOD, fits=DecoratedBy("classmethod"))
-_STATICMETHOD = BuiltinGroup(name="staticmethod", parent=_METHOD, fits=DecoratedBy("staticmethod"))
-_ABSTRACT_METHOD = BuiltinGroup(name="abstract-method", parent=_METHOD, fits=DecoratedBy("abc.abstractmethod"))
-_METHOD_ALIAS = BuiltinGroup(name="method-alias", parent=_METHOD, fits=Is(Statement.ASSIGNMENT) & RefersToMember())
-_FIXTURE_METHOD = BuiltinGroup(name="fixture", parent=_METHOD, fits=_FIXTURE)
-_TEST_METHOD = BuiltinGroup(name="test", parent=_METHOD, fits=Named("test*"))
-_OVERRIDE = BuiltinGroup(name="override", parent=_METHOD, fits=DecoratedBy("typing*.override"))
-_DEPRECATED_METHOD = BuiltinGroup(name="deprecated", parent=_METHOD, fits=_DEPRECATED)
+_PROPERTY_KIND = BuiltinGroup(name="property", parent=_METHOD, condition=DecoratedBy(*_PROPERTY) | Assigned(*_PROPERTY))
+_CLASSMETHOD = BuiltinGroup(name="classmethod", parent=_METHOD, condition=DecoratedBy("classmethod"))
+_STATICMETHOD = BuiltinGroup(name="staticmethod", parent=_METHOD, condition=DecoratedBy("staticmethod"))
+_ABSTRACT_METHOD = BuiltinGroup(name="abstract-method", parent=_METHOD, condition=DecoratedBy("abc.abstractmethod"))
+_METHOD_ALIAS = BuiltinGroup(name="method-alias", parent=_METHOD, condition=Is(Statement.ASSIGNMENT) & RefersToMember())
+_FIXTURE_METHOD = BuiltinGroup(name="fixture", parent=_METHOD, condition=_FIXTURE)
+_TEST_METHOD = BuiltinGroup(name="test", parent=_METHOD, condition=Named("test*"))
+_OVERRIDE = BuiltinGroup(name="override", parent=_METHOD, condition=DecoratedBy("typing*.override"))
+_DEPRECATED_METHOD = BuiltinGroup(name="deprecated", parent=_METHOD, condition=_DEPRECATED)
 
 _CLASS_PRIVATE = tuple(
     (
         group,
-        BuiltinGroup(name=f"private-{group.name}", parent=group, fits=_PRIVATE, variant_of=group),
+        BuiltinGroup(name=f"private-{group.name}", parent=group, condition=_PRIVATE, variant_of=group),
     )
     for group in (
         _FIELD,
@@ -358,7 +359,7 @@ _CLASS_PRIVATE = tuple(
     )
 )
 _CLASS_MANGLED = tuple(
-    BuiltinGroup(name=f"mangled-{group.name}", parent=private, fits=Visible(Visibility.MANGLED), variant_of=group)
+    BuiltinGroup(name=f"mangled-{group.name}", parent=private, condition=Visible(Visibility.MANGLED), variant_of=group)
     for group, private in _CLASS_PRIVATE
 )
 
@@ -400,14 +401,19 @@ class InGroup(Condition):
 
     @override
     def fits(self, member: Member) -> bool:
-        return any(group.holds(member) for group in self._groups)
+        return any(group.fits(member) for group in self._groups)
 
 
 def classify(member: Member, groups: Sequence[BuiltinGroup]) -> frozenset[BuiltinGroup]:
     """The deepest groups a member fits, one on each branch of the tree it fits."""
     fitting: set[BuiltinGroup] = set()
     for group in groups:
-        if (group.parent is None or group.parent in fitting) and group.fits.fits(member):
+        if (group.parent is None or group.parent in fitting) and group.condition.fits(member):
             fitting.add(group)
 
     return frozenset(fitting - {child.parent for child in fitting})
+
+
+def builtin_groups(kind: BodyKind) -> Sequence[BuiltinGroup]:
+    """The built-in groups of a module or of a class, a parent before its children."""
+    return MODULE_GROUPS if kind is BodyKind.MODULE else CLASS_GROUPS

@@ -102,7 +102,7 @@ def test_preset_puts_class_in_order_its_linter_takes(tmp_path: Path, preset: Pre
     config.write_text(f'preset = "{preset}"\n')
     module = tmp_path / "account.py"
 
-    module.write_bytes(reorder(SHUFFLED.encode(), read_config_file(config).builder.settings()).source)
+    module.write_bytes(reorder(SHUFFLED.encode(), read_config_file(config).builder.build()).source)
 
     assert (_found(module, code), _found(tmp_path / "shuffled.py", code, SHUFFLED)) == ("", code)
 

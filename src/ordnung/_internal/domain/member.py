@@ -2,29 +2,29 @@
 
 from __future__ import annotations
 
-import dataclasses
-import enum
+from dataclasses import dataclass
+from enum import Enum, StrEnum, auto
 
 
-class Statement(enum.Enum):
+class Statement(Enum):
     """The kind of statement a member is written as."""
 
-    DOCSTRING = enum.auto()
-    IMPORT = enum.auto()
-    TYPE_CHECKING_BLOCK = enum.auto()  # `if TYPE_CHECKING:`
-    MAIN = enum.auto()
+    DOCSTRING = auto()
+    IMPORT = auto()
+    TYPE_CHECKING_BLOCK = auto()  # `if TYPE_CHECKING:`
+    MAIN = auto()
 
-    ASSIGNMENT = enum.auto()
-    ANNOTATION = enum.auto()
-    TYPE_ALIAS = enum.auto()
+    ASSIGNMENT = auto()
+    ANNOTATION = auto()
+    TYPE_ALIAS = auto()
 
-    FUNCTION = enum.auto()
-    CLASS = enum.auto()
+    FUNCTION = auto()
+    CLASS = auto()
 
-    OTHER = enum.auto()  # code that runs for its effect: it stays where it is
+    OTHER = auto()  # code that runs for its effect: it stays where it is
 
 
-class Visibility(enum.StrEnum):
+class Visibility(StrEnum):
     """How a name tells who may use it."""
 
     PUBLIC = "public"
@@ -34,7 +34,7 @@ class Visibility(enum.StrEnum):
     SUNDER = "sunder"
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Member:
     """A member of a body, as the rules of order see it: what the conditions of the groups read, and nothing else.
 
@@ -63,11 +63,11 @@ class Member:
         """The visibility of the name; a member with no name is public."""
         name = self.name
 
-        if name.startswith("__") and name.endswith("__") and len(name) > 4:  # noqa: PLR2004  # past the underscores
+        if name.startswith("__") and name.endswith("__") and name[2:-2]:  # something between the underscores
             return Visibility.DUNDER
         if name.startswith("__"):
             return Visibility.MANGLED
-        if name.startswith("_") and name.endswith("_") and len(name) > 2:  # noqa: PLR2004  # past the underscores
+        if name.startswith("_") and name.endswith("_") and name[1:-1]:
             return Visibility.SUNDER
         if name.startswith("_"):
             return Visibility.PRIVATE

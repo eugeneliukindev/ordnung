@@ -1,3 +1,6 @@
+TIMEOUT = 2  # moves, so the file is written with the class it skips
+
+
 class Kept:  # ordnung: skip
     def run(self):
         pass
