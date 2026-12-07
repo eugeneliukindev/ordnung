@@ -16,7 +16,7 @@ preset = "ordnung"
 
 ## Why `ordnung` orders so
 
-Each place of `ordnung` follows one rule:
+Each entry of `ordnung` follows one rule:
 
 | Rule | In a module | In a class |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ Each place of `ordnung` follows one rule:
 | public before private | the private classes and functions after all the public ones | private members at the end |
 | the entry point last | `if __name__ == "__main__":` | |
 
-What a member needs as the module is imported still goes above it: see [What ordnung never moves](reference/safety.md).
+What a member depends on as the module is imported still goes above it: see [What ordnung never moves](reference/safety.md).
 
 ## One file in each preset
 

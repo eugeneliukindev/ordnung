@@ -18,7 +18,7 @@ class.builtin = ["pytest"]
 
 ## Overrides
 
-`[[tool.ordnung.overrides]]` sets other settings for the files its patterns match. It is a list: when several fit a
+`[[tool.ordnung.overrides]]` sets other settings for the files its patterns match. It is a list: when several match a
 file, the later one wins.
 
 | Key | Value | Over the config |
@@ -101,5 +101,5 @@ class Order:
 
 ## See also
 
-- [Some classes](some-classes.md): an order for the classes a `match` fits.
+- [Some classes](some-classes.md): an order for the classes a `match` matches.
 - [Keys](../reference/keys.md): every key and its default.

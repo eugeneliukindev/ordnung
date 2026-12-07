@@ -1,6 +1,6 @@
 # The order of groups
 
-`module.group-order` orders a module, `class.group-order` orders every class: a list of places, top down.
+`module.group-order` orders a module, `class.group-order` orders every class: a list of entries, top down.
 
 ## Config
 
@@ -24,7 +24,7 @@ Both take the same entries:
 | Entry | What goes there | Example |
 | --- | --- | --- |
 | a [built-in group](../reference/groups.md) | its members, and those of its subgroups not listed | `"constant"` |
-| a [group of your own](groups.md) | the members its filter fits | `"handlers"` |
+| a [group of your own](groups.md) | the members its filter matches | `"handlers"` |
 | `"name:<name>"` | one member by its name | `"name:main"` |
 | `"*"` | the members of no group listed; without `*` they go last | `"*"` |
 | `"..."` | the groups of the [preset](../presets.md) the list does not name, in the order of the preset | `["handlers", "..."]` |
@@ -39,7 +39,7 @@ it, and `"..."` brings the rest of the preset, in its order.
 
     | | Stands for |
     | --- | --- |
-    | `"*"` | the members of a class or a module that fit no group listed |
+    | `"*"` | the members of a class or a module that match no group listed |
     | `"..."` | the groups of the preset that you do not list yourself |
 
 With the class order of [`ordnung`](../presets.md#ordnung), which starts `docstring`, `dunder-variable`, `constant`:
@@ -160,12 +160,12 @@ To put a group in the middle, list the preset down to that place, then the group
 
 | Rule | |
 | --- | --- |
-| several groups fit a member | a group of your own wins over a built-in one; of built-in ones, the deepest |
+| several groups match a member | a group of your own wins over a built-in one; of built-in ones, the deepest |
 | inside a group | the order of the source, or by name with [`sort`](../guide/settings.md#sort) |
 | a group listed twice | a mistake; a group you list is no longer in `"..."` |
 
 ## See also
 
-- [Private members](private.md): places for private members, such as `private-method`.
-- [Groups of your own](groups.md) and [nested orders](nested-orders.md): more places for an order.
+- [Private members](private.md): entries for private members, such as `private-method`.
+- [Groups of your own](groups.md) and [nested orders](nested-orders.md): more entries for an order.
 - [The built-in groups](../reference/groups.md): every group and its subgroups.

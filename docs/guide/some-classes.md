@@ -19,7 +19,7 @@ group-order = ["fixture", "name:setup_method", "factories", "test", "*"]
 
 | Key | Required | Value |
 | --- | --- | --- |
-| `match` | yes | the classes: `kind` (groups of a module, such as `enum`), `name`, `base`, `decorator`; `{}` fits all |
+| `match` | yes | the classes: `kind` (groups of a module, such as `enum`), `name`, `base`, `decorator`; `{}` matches all |
 | `group-order` | yes | [the order of the groups](group-order.md) of a class, of [`class.groups`](groups.md) among them |
 | `name` | no | how `ordnung groups` names it; `class.overrides[<index>]` when left out |
 | `plain-assignments` | no | an assignment with no annotation is a `"class-variable"` (default) or a `"field"`, as in Django |
@@ -42,7 +42,7 @@ builtin = ["pytest", "django"]
 | `sqlalchemy` | a subclass of `sqlalchemy.orm.DeclarativeBase`, or of a class named `Base`, where an assignment with no annotation is a column | `__tablename__` and `__table_args__`, the columns, the hybrid properties, then the methods |
 | `unittest` | a subclass of `unittest.TestCase` or of a test case of Django | `setUpClass` and the like, `setUp` and `tearDown`, the tests, the rest |
 
-A class takes the first order that fits:
+A class takes the first order that matches:
 
 1. `class.overrides`, in the order written;
 2. `class.builtin`, in the order listed;
@@ -50,13 +50,13 @@ A class takes the first order that fits:
 
 !!! note
 
-    A base class is followed inside the file only: a model over an abstract model of another module fits by a glob,
+    A base class is followed inside the file only: a model over an abstract model of another module matches by a glob,
     such as `base = ["*Model"]`.
 
 ## A built-in order is an override
 
 A built-in order is an entry of `class.overrides` that ordnung writes for you, with the groups it brings. Your own
-overrides are tried before it: an override whose `match` fits the same classes takes its place. To change a built-in
+overrides are tried before it: an override whose `match` matches the same classes takes its place. To change a built-in
 order, copy it from below into your config and change it there; it may stay in `class.builtin`, as yours wins.
 
 ??? example "`django`"

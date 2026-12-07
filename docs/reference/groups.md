@@ -167,5 +167,6 @@ flowchart LR
     - `private-nested-class`: the private ones, `_x` and `__x`
         - `mangled-nested-class`: of them, `__x` alone; listed, it takes them from `private-nested-class`
 
-A member may fit two branches, as `@classmethod @abstractmethod def make` fits `classmethod` and `abstract-method`: it
-goes to the deepest group `group-order` lists, and of two as deep, to the one earlier in `group-order`.
+A member may match two branches, as `@classmethod @abstractmethod def make` matches `classmethod` and
+`abstract-method`: it goes to the deepest group `group-order` lists, and of two as deep, to the one earlier in
+`group-order`.

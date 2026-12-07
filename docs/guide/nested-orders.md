@@ -67,6 +67,6 @@ as `field`, can still be nested: `{ group = "field", group-order = ["name:id", "
 
 ## See also
 
-- [The order of groups](group-order.md): the places a nested order stands among.
+- [The order of groups](group-order.md): the entries a nested order stands among.
 - [The built-in groups](../reference/groups.md): which groups have subgroups to order.
 - [Private members](private.md): the private members at the end of their group.
