@@ -12,6 +12,8 @@ from typing import Self
 
 import msgspec
 
+from ordnung._internal.outside.files import path_from_root
+
 _DIRECTORY = ".ordnung_cache"
 _IGNORE_ALL = "# made by ordnung, which reads it again on the next run\n*\n"
 # the mark that tells backups and other tools the directory is a cache: https://bford.info/cachedir/
@@ -113,4 +115,4 @@ class NoCache:
 
 
 def _key(state: FileState) -> str:
-    return state.path.absolute().relative_to(state.root.absolute(), walk_up=True).as_posix()
+    return path_from_root(state.path, state.root)

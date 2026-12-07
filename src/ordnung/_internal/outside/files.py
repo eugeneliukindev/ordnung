@@ -49,7 +49,7 @@ class Files:
             )
 
     def _is_excluded(self, path: Path, *, directory: bool) -> bool:
-        relative = path.absolute().relative_to(self._root.absolute(), walk_up=True).as_posix()
+        relative = path_from_root(path, self._root)
         return _matches(self._excluded, relative, directory=directory) or (
             self._gitignore and self._is_ignored(path.absolute(), directory=directory)
         )
@@ -74,6 +74,17 @@ class Files:
             lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.is_file() else None
             self._ignored_by[directory] = None if lines is None else pathspec.GitIgnoreSpec.from_lines(lines)
         return self._ignored_by[directory]
+
+
+def path_from_root(path: Path, root: Path) -> str:
+    """A path as the patterns of a root read it: from the root, up with `..` as far as it takes.
+
+    A path on another drive of Windows, which no path from the root reaches, stays whole: no pattern of the root fits it.
+    """
+    try:
+        return path.absolute().relative_to(root.absolute(), walk_up=True).as_posix()
+    except ValueError:  # pragma: win32 cover  # another drive of Windows
+        return path.absolute().as_posix()
 
 
 def _matches(spec: pathspec.GitIgnoreSpec, relative: str, *, directory: bool) -> bool:

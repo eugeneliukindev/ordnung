@@ -58,6 +58,52 @@ name = "python"
 language-servers = ["ruff", "ordnung"]
 ```
 
+## Zed
+
+Zed starts a language server from an extension of its own, so ordnung runs there as a formatter: it reads the
+buffer on stdin and writes it back in order. Put it before ruff, and one **Format** does both, on save as well:
+
+```json
+{
+  "languages": {
+    "Python": {
+      "formatter": [
+        {
+          "external": {
+            "command": "ordnung",
+            "arguments": ["format", "--quiet", "--stdin-filename", "{buffer_path}"]
+          }
+        },
+        { "language_server": { "name": "ruff" } }
+      ]
+    }
+  }
+}
+```
+
+`--stdin-filename` tells ordnung the path of the buffer, by which it finds its config and the files it excludes.
+
+## VS Code and Cursor
+
+VS Code, and Cursor built on it, start a language server from an extension, and ordnung has none yet. ordnung orders
+a file on save with the extension **Run on Save**, in `settings.json`:
+
+```json
+{
+  "emeraldwalk.runonsave": {
+    "commands": [
+      {
+        "match": "\\.pyi?$",
+        "cmd": "ordnung format --quiet ${file}"
+      }
+    ]
+  }
+}
+```
+
+The command runs once the file is saved, and the editor reloads it. With `formatter = "ruff"` in
+[the config](settings.md#formatter), the file ordnung changed comes out formatted too.
+
 ## Order on save, with no server
 
 An editor that runs a command on save runs `ordnung format` on the file, and puts it through the formatter of

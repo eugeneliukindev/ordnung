@@ -12,6 +12,7 @@ import msgspec
 
 from ordnung._internal.config.builder import SettingsBuilder
 from ordnung._internal.config.schema import GroupTable, SettingsTable
+from ordnung._internal.outside.files import path_from_root
 from ordnung._internal.source.file import TargetVersion
 
 if TYPE_CHECKING:
@@ -55,7 +56,7 @@ class ConfigFile:
 
     def for_file(self, path: Path) -> SettingsBuilder:
         """The settings of a file: those of the config, with each override whose patterns match the file over them."""
-        return self.builder.for_file(path.absolute().relative_to(self.root, walk_up=True).as_posix())
+        return self.builder.for_file(path_from_root(path, self.root))
 
 
 class ConfigFiles:
