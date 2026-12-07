@@ -5,11 +5,21 @@ from __future__ import annotations
 import ast
 import io
 import tokenize
+from dataclasses import dataclass
 from itertools import takewhile
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ordnung._internal.source.members import Written
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Comment:
+    """A comment of a source: its line from 1, its column from 0 in bytes, and its text from its `#`."""
+
+    line: int
+    column: int
+    text: str
 
 
 class SourceLines:
@@ -18,7 +28,7 @@ class SourceLines:
     A line keeps its bytes as they are: its encoding, its indentation and its end, of Unix or of Windows.
     """
 
-    __slots__ = ("_comments", "_lines", "newline")
+    __slots__ = ("_comments", "_lines", "comments", "newline")
 
     def __init__(self, source: bytes) -> None:
         """Take a source that `ast` parsed: `tokenize` reads it too."""
@@ -26,10 +36,18 @@ class SourceLines:
         ends = (line[len(line.rstrip(b"\r\n")) :] for line in self._lines)
         # of the first line that has one
         self.newline = next((end for end in ends if end), b"\n")
-        self._comments: dict[int, str] = {}
+        self._comments: dict[int, Comment] = {}
+        encoding = "utf-8"
         for token in tokenize.tokenize(io.BytesIO(source).readline):
-            if token.type == tokenize.COMMENT:
-                self._comments[token.start[0]] = token.string
+            if token.type == tokenize.ENCODING:
+                encoding = token.string
+            elif token.type == tokenize.COMMENT:
+                line, column = token.start
+                # `tokenize` counts the characters of the line, the column of `ast` its bytes
+                start = len(token.line[:column].encode(encoding))
+                self._comments[line] = Comment(line=line, column=start, text=token.string)
+        # each comment of the source, in the order of its lines
+        self.comments = tuple(self._comments.values())
 
     def text(self, number: int) -> bytes:
         """A line as written, with its end."""
@@ -37,7 +55,8 @@ class SourceLines:
 
     def comment(self, number: int) -> str | None:
         """The comment on a line, from its `#`; `None` for a line with none."""
-        return self._comments.get(number)
+        found = self._comments.get(number)
+        return None if found is None else found.text
 
     def is_blank(self, number: int) -> bool:
         """Whether a line holds nothing but whitespace."""

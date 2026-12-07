@@ -85,6 +85,19 @@ class Order:
   of ordnung, as `# noqa: E501, ORD002`. A `# noqa` with the codes of other linters alone, as `# noqa: E501`, leaves
   the member to ordnung.
 - `# ordnung: off` and `# ordnung: on` go above a member, on their own lines.
+- A comment that does nothing is reported: `ORD003` for `# ordnung: <word>` of a word ordnung does not know, as a
+  misspelt `# ordnung: of`, and `ORD004` for a `# noqa` naming a code of ordnung where the members would stay as they
+  are without it.
+
+!!! note "With ruff"
+
+    ruff takes a code it does not know in a `# noqa` for a mistake, and `ruff check --fix` may take it out. Tell ruff
+    that the codes of ordnung are another linter's:
+
+    ```toml
+    [tool.ruff.lint]
+    external = ["ORD"]
+    ```
 
 ## See also
 

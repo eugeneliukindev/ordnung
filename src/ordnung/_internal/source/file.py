@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
     from ordnung._internal.domain.member import Member
     from ordnung._internal.source.code_parts import CodeSection, SectionComments
+    from ordnung._internal.source.lines import Comment
     from ordnung._internal.source.scopes import Scope
 
 
@@ -68,7 +69,7 @@ class TargetVersion(StrEnum):
 class SourceFile:
     """A module read: its bodies, each a class inside a body before the body itself."""
 
-    __slots__ = ("_bom", "_lines", "_read", "_source", "bodies")
+    __slots__ = ("_bom", "_lines", "_read", "_source", "bodies", "comments")
 
     def __init__(self, source: bytes, lines: SourceLines | None, read: Sequence[_ReadBody], bom: bytes = b"") -> None:
         self._source = source
@@ -78,6 +79,7 @@ class SourceFile:
         self._bom = bom
 
         self.bodies = tuple(body.body for body in read)
+        self.comments = () if lines is None else lines.comments
 
     @classmethod
     def read(
@@ -88,7 +90,7 @@ class SourceFile:
         target_version: TargetVersion,
         registers: Callable[[Member], bool],
     ) -> Self:
-        """Read the bodies of a module; none of a file under `# ordnung: skip-file` or of a class under `# ordnung: skip`.
+        """Read the bodies and the comments of a module; none of a file under `# ordnung: skip-file`.
 
         `registers` tells a function whose decorator may read its signature as it registers it.
         Raises `SourceError` for a source `ast` cannot read.
@@ -106,6 +108,16 @@ class SourceFile:
             registers=registers,
         )
         return cls(source, lines, reader.read(module), bom)
+
+    def without(self, comment: Comment) -> bytes:
+        """The source with one of its `comments` taken out of its line, as if it was never written."""
+        if self._lines is None:  # pragma: no cover  # a source with comments is one read
+            raise AssertionError(comment)
+        lines = [self._lines.text(number) for number in range(1, len(self._lines) + 1)]
+        line = lines[comment.line - 1]
+        end = line[len(line.rstrip(b"\r\n")) :]
+        lines[comment.line - 1] = line[: comment.column].rstrip() + end
+        return self._bom + b"".join(lines)
 
     def write(self, arrangements: Sequence[Sequence[int]], *, groups: Sequence[Sequence[int | None]]) -> bytes:
         """The source with the parts of each body in its arrangement: indices of its `parts`, one for each of `bodies`.

@@ -24,6 +24,7 @@ nav = [
         { "Some classes" = "guide/some-classes.md" },
         { "Some files" = "guide/some-files.md" },
         { "Other settings" = "guide/settings.md" },
+        { "In the editor" = "guide/editors.md" },
     ] },
     { "Presets" = "presets.md" },
     { "Reference" = [

@@ -164,8 +164,10 @@ def check(  # noqa: WPS211, WPS216, WPS231 - the options of click, a branch for 
     elif (violations or not files.quiet) and not (mode is CheckMode.FIX and files.stdin_filename is not None):
         click.echo(render_violations(violations, output_format, fixable=mode is CheckMode.REPORT), nl=False)
 
-    # under --fix nothing is left: only the fix itself is told, when asked
-    left = exit_non_zero_on_fix and bool(reordered.changed) if mode is CheckMode.FIX else bool(violations)
+    # under --fix what it fixes is no longer left: the fix itself is told, when asked, and a mistake of a comment
+    unfixable = any(not violation.fixable for violation in violations)
+    fixed_and_told = exit_non_zero_on_fix and bool(reordered.changed)
+    left = fixed_and_told or unfixable if mode is CheckMode.FIX else bool(violations)
     sys.exit(_exit_code(errors=reordered.errors, left=left))
 
 
@@ -231,6 +233,19 @@ def rule(code: str) -> None:
         message = f"no rule {code}; the rules are {codes}"
         raise click.BadParameter(message, param_hint="CODE")
     click.echo(f"{found.code}: {found.summary}\n\n{click.wrap_text(found.explanation, preserve_paragraphs=True)}")
+
+
+@commands.command()
+def server() -> None:
+    """Run the language server an editor talks to over stdin and stdout; it needs ordnung[lsp]."""
+    try:
+        from ordnung._internal.cli.server import serve  # noqa: PLC0415 - pygls is an extra, imported once asked for
+    except ModuleNotFoundError as error:
+        if (error.name or "").partition(".")[0] not in {"pygls", "lsprotocol"}:
+            raise
+        message = "the language server needs pygls: install ordnung[lsp]"
+        raise _RunError(message) from error
+    serve()
 
 
 @commands.command()

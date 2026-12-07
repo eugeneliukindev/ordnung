@@ -12,6 +12,7 @@ ordnung works with no config: it orders by [the default preset](presets.md#ordnu
 | `ordnung format` | reorders the files and says how many changed |
 | `ordnung groups FILE` | shows the group of each member, and what keeps it in place |
 | `ordnung rule ORD001` | explains a code |
+| `ordnung server` | the language server of [the editor](guide/editors.md) |
 
 Every option is in [Commands](reference/commands.md).
 

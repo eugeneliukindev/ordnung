@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.member import Statement
-from ordnung._internal.source.comments import is_noqa, parse_pragma
+from ordnung._internal.source.comments import Pragma, is_noqa, parse_pragma
 from ordnung._internal.source.members import bound_names, statement_of
 
 if TYPE_CHECKING:
@@ -162,8 +162,8 @@ def _switched_off(stretches: Sequence[Stretch]) -> list[bool]:
     off = False
     for stretch in stretches:
         pragmas = {parse_pragma(line.comment) for line in stretch.leading if line.comment}
-        switched.append(off or bool(pragmas & {"off", "on"}))
-        off = (off or "off" in pragmas) and "on" not in pragmas
+        switched.append(off or bool(pragmas & {Pragma.OFF, Pragma.ON}))
+        off = (off or Pragma.OFF in pragmas) and Pragma.ON not in pragmas
     return switched
 
 
