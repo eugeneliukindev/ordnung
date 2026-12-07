@@ -128,7 +128,15 @@ class Planner:
         return _plan_of(body, class_order.order, rules, order_name=class_order.name)
 
 
-def topological_order(  # noqa: WPS210 - the sort and the heap of what is free, side by side
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Ranked:
+    """A member that may move, with the place its group gives it."""
+
+    member: Member
+    rank: Rank
+
+
+def _topological_order(  # noqa: WPS210 - the sort and the heap of what is free, side by side
     ranks: Sequence[_Ranked | None],
     constraints: Sequence[Constraint],
     reads: Collection[tuple[int, int]],
@@ -159,7 +167,7 @@ def topological_order(  # noqa: WPS210 - the sort and the heap of what is free, 
     return ordered
 
 
-def longest_increasing(sequence: Sequence[int]) -> set[int]:
+def _longest_increasing(sequence: Sequence[int]) -> set[int]:
     """The numbers of a longest increasing subsequence."""
     tails: list[int] = []  # the position in `sequence` of the smallest tail of a run of each length
     previous: list[int | None] = [None for _ in sequence]
@@ -181,18 +189,10 @@ def longest_increasing(sequence: Sequence[int]) -> set[int]:
     return kept
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class _Ranked:
-    """A member that may move, with the place its group gives it."""
-
-    member: Member
-    rank: Rank
-
-
 def _plan_of(body: Body, order: Order, rules: Sequence[Rule], *, order_name: str | None) -> Plan:
     ranks = [None if (member := part.member) is None else _Ranked(member, order.rank(member)) for part in body.parts]
     constraints = [constraint for rule in rules for constraint in rule(body)]
-    ordered = topological_order(ranks, constraints, body.reads)
+    ordered = _topological_order(ranks, constraints, body.reads)
 
     return Plan(
         arrangement=tuple(ordered),
@@ -207,7 +207,7 @@ def _moves(  # noqa: WPS231 - a move is read off the members around it
     ordered: Sequence[int],
 ) -> list[Move]:
     """The members outside the longest run that kept its order, each against the member it now follows."""
-    kept = longest_increasing(ordered)
+    kept = _longest_increasing(ordered)
     moves: list[Move] = []
     for position, index in enumerate(ordered):
         ranked = ranks[index]

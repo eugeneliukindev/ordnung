@@ -134,7 +134,7 @@ def render_statistics(violations: Sequence[Violation]) -> str:
     return "".join(f"{count:>5}\t{rule.code}\t{rule.summary}\n" for rule, count in rules)
 
 
-def render_groups(path: str, placements: Sequence[Placement], text_of: Callable[[int], str]) -> str:
+def render_groups(path: str, placements: Sequence[Placement], *, text_of: Callable[[int], str]) -> str:
     """The members of a file under their bodies, each with its group, and why it stays where its group does not put it.
 
     `text_of` gives the text of a line of the source, which names a barrier.

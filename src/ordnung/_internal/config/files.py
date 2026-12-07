@@ -12,11 +12,11 @@ import msgspec
 from ordnung._internal.config.builder import SettingsBuilder
 from ordnung._internal.config.documents import (
     ConfigError,
+    parse_target_version,
     read_document,
+    read_requires_python,
     requires_in,
-    requires_python,
     table_in,
-    target_version_of,
 )
 from ordnung._internal.config.schema import GroupTable, SettingsTable
 
@@ -68,9 +68,9 @@ class ConfigFiles:
         if self._given is not None:
             return self._given
 
-        return self._found_in((path if path.is_dir() else path.parent).absolute())
+        return self._load_config_in((path if path.is_dir() else path.parent).absolute())
 
-    def _found_in(self, directory: Path) -> ConfigFile:
+    def _load_config_in(self, directory: Path) -> ConfigFile:
         if directory not in self._found:
             self._found[directory] = _read_in(directory) or self._inherited(directory)
         return self._found[directory]
@@ -83,8 +83,8 @@ class ConfigFiles:
         if directory.parent == directory:
             return ConfigFile(builder=SettingsBuilder(SettingsTable()), root=Path.cwd(), source=None)
 
-        above = self._found_in(directory.parent)
-        requires = requires_python(directory / _PYPROJECT) if above.source is None else None
+        above = self._load_config_in(directory.parent)
+        requires = read_requires_python(directory / _PYPROJECT) if above.source is None else None
         return above if requires is None else _with_target_of(above, requires)
 
 
@@ -130,15 +130,17 @@ def _read(path: Path) -> SettingsBuilder | None:
 
     if "target-version" in cast("Document", written):  # msgspec took it: a table
         return builder
-    requires = requires_in(document, path) if path.name == _PYPROJECT else requires_python(path.parent / _PYPROJECT)
+    requires = (
+        requires_in(document, path) if path.name == _PYPROJECT else read_requires_python(path.parent / _PYPROJECT)
+    )
     if requires is None:
         return builder
-    return SettingsBuilder(msgspec.structs.replace(written_table, target_version=target_version_of(requires)))
+    return SettingsBuilder(msgspec.structs.replace(written_table, target_version=parse_target_version(requires)))
 
 
 def _with_target_of(config_file: ConfigFile, requires: str) -> ConfigFile:
     """The defaults with the target version of a `pyproject.toml` that has no config of ordnung."""
-    table = msgspec.structs.replace(config_file.table, target_version=target_version_of(requires))
+    table = msgspec.structs.replace(config_file.table, target_version=parse_target_version(requires))
     return dataclasses.replace(config_file, builder=SettingsBuilder(table))
 
 

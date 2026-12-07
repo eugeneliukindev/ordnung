@@ -263,13 +263,13 @@ def groups(path: Path, config: Path | None) -> None:
     source = path.read_bytes()
 
     try:
-        reordered = reorder(source, ConfigFiles(config).find(path).for_file(path).settings())
+        reordered = reorder(source, ConfigFiles(config).find(path).for_file(path).build())
     except SourceError as error:
         shown, line, column = _shown(path), error.line, error.column + 1
         click.echo(f"{shown}:{line}:{column}: error: {error.reason}", err=True)
         sys.exit(_ERROR)
 
-    click.echo(render_groups(_shown(path), reordered.placements, lambda line: _line(source, line)), nl=False)
+    click.echo(render_groups(_shown(path), reordered.placements, text_of=lambda line: _line(source, line)), nl=False)
 
 
 @commands.command()

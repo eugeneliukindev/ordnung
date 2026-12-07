@@ -50,7 +50,7 @@ def test_moves_tell_whether_case_changes(case: Path) -> None:
 def test_move_is_the_fewest_members_that_explain_order() -> None:
     source = b"LIMIT = 1\n\nclass User:\n    name: str\n\n    def save(self):\n        pass\n\n    LIMIT = 2\n"
 
-    result = reorder(source, SettingsBuilder(SettingsTable()).settings())
+    result = reorder(source, SettingsBuilder(SettingsTable()).build())
 
     assert result.moves == (
         Move(body_kind=BodyKind.CLASS, name="LIMIT", group="constant", line=9, column=4, after=None, after_group=None),
@@ -61,7 +61,7 @@ def test_source_libcst_cannot_read_is_error() -> None:
     source = b"x = 1\ndef broken(:\n"
 
     with pytest.raises(SourceError) as error:
-        reorder(source, SettingsBuilder(SettingsTable()).settings())
+        reorder(source, SettingsBuilder(SettingsTable()).build())
 
     assert error.value.line == 2
 
@@ -77,11 +77,11 @@ def test_source_error_comes_back_from_another_process() -> None:
 def test_empty_file_stays_empty() -> None:
     source = b""
 
-    result = reorder(source, SettingsBuilder(SettingsTable()).settings())
+    result = reorder(source, SettingsBuilder(SettingsTable()).build())
 
     assert result.source == source
 
 
 def _settings(case: Path) -> Settings:
     config = case / "ordnung.toml"
-    return (read_config_file(config).builder if config.exists() else SettingsBuilder(SettingsTable())).settings()
+    return (read_config_file(config).builder if config.exists() else SettingsBuilder(SettingsTable())).build()

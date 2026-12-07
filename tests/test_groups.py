@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import dataclasses
 import textwrap
 from typing import TYPE_CHECKING
 
@@ -197,9 +198,8 @@ def _last_member(source: str, *, in_class: bool, assignments_are_fields: bool = 
     reader = MemberReader(
         qualified_names=lambda node, line: scopes.qualified_names(node, scope, line=line),
         member_names=frozenset(name for statement in body for name in bound_names((statement,))),
-        assignments_are_fields=assignments_are_fields,
     )
-    return reader.read((body[-1],))
+    return dataclasses.replace(reader.read((body[-1],)), assignments_are_fields=assignments_are_fields)
 
 
 def _names(groups: frozenset[BuiltinGroup]) -> set[str]:

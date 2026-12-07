@@ -42,7 +42,7 @@ def read_document(path: Path) -> Document:
         raise ConfigError(path=path, key="", reason=str(error)) from error
 
 
-def requires_python(pyproject: Path) -> str | None:
+def read_requires_python(pyproject: Path) -> str | None:
     """The `requires-python` of a `pyproject.toml`, if the file is there and sets it."""
     if not pyproject.is_file():
         return None
@@ -68,7 +68,7 @@ def table_in(document: Document, key: str) -> Document:
     return cast("Document", table) if isinstance(table, dict) else {}
 
 
-def target_version_of(requires: str) -> TargetVersion:
+def parse_target_version(requires: str) -> TargetVersion:
     """The oldest Python `requires-python` allows, as the nearest target version not above it.
 
     The highest bound from below of its specifiers wins; below 3.12, or with no bound from below, it is 3.12: there

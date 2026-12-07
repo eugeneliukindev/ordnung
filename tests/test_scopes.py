@@ -61,7 +61,7 @@ def test_name_read_refers_to_the_bindings_python_sees(source: str, name: str, li
     scopes = Scopes(ast.parse(textwrap.dedent(source)))
     access = next(access for access in scopes.accesses if access.name == name and access.line == line)
 
-    _, bindings = scopes.bindings_of(access.name, access.scope, access.line)
+    _, bindings = scopes.resolve(access.name, access.scope, line=access.line)
 
     assert [binding.line for binding in bindings] == expected
 

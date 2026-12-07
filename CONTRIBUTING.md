@@ -53,9 +53,29 @@ One word for one thing, the same in every package:
 | arrangement | the parts of a body in the order decided, by their indices |
 | plan | what is decided for a body: its arrangement, the members that move, where each goes |
 | in order | no member has to move |
+| known in order | the cache saw the file in order, as it is now, with the same settings: it is not read again |
+| stretch | statements as written: the lines above them and their own; the simple statements of a line together |
+| code part | the stretches of a part, which `join` writes back in their arrangement |
+| receivers | the names a method reads the members of its class by: `self`, `cls`, the name of the class |
 | needs | a part needs another at import: it reads a name the other defines as the module runs |
 | reads | a part reads a name another defines, at import or later |
 | fits | `fits(member)`: whether a member is of a group, meets a condition, or goes to a place |
+
+A function name tells its contract: what it costs, whether it raises, whether it touches the disk.
+
+| Name | Contract | Example |
+| --- | --- | --- |
+| `x_of`, a property | cheap and pure, raises nothing | `statement_of`, `rule_of`, `Member.visibility` |
+| `build_x` | a new object from the tables; raises `ConfigMistake` | `SettingsBuilder.build`, `_build_order` |
+| `parse_x` | foreign text into a type of ours | `parse_target_version`, `parse_pragma` |
+| `read_x` | from the disk or from bytes | `read_config_file`, `SourceFile.read` |
+| `load_x` | from the disk, once, then kept | `_load_gitignore`, `_load_digests` |
+| `find_x` | searches the outside: files, the `PATH` | `find_formatter`, `Files.find` |
+| `resolve` | a name to what it names, as Python resolves it | `Scopes.resolve`, `_resolve_place` |
+| `check_x` | raises `ConfigMistake` for the first mistake | `_check_groups` |
+| `x_mistake` | the first mistake, or `None` | `SettingsBuilder.mistake`, `_unused_group_mistake` |
+| `render_x` | text for the user | `render_violations` |
+| a participle | the same thing, changed | `_with_presets`, `_laid_over` |
 
 ## How to add
 

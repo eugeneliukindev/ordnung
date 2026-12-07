@@ -6,12 +6,12 @@ import ast
 import codecs
 import dataclasses
 import functools
-import re
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Self, override
 
 from ordnung._internal.domain.body import Body, Owner, Part
 from ordnung._internal.source import names
 from ordnung._internal.source.code_parts import CodePart, Line, Stretch, cut, join
+from ordnung._internal.source.comments import parse_pragma, skips_file
 from ordnung._internal.source.lines import SourceLines, StatementLines, first_line
 from ordnung._internal.source.members import MemberReader, bound_names
 from ordnung._internal.source.scopes import Scopes
@@ -22,9 +22,6 @@ if TYPE_CHECKING:
     from ordnung._internal.domain.member import Member
     from ordnung._internal.source.code_parts import CodeSection, SectionComments
     from ordnung._internal.source.scopes import Scope
-
-_PRAGMA_SKIP = re.compile(r"#\s*ordnung:\s*skip\s*$")
-_PRAGMA_SKIP_FILE = re.compile(rb"^\s*#\s*ordnung:\s*skip-file\s*$", re.MULTILINE)
 
 
 class SourceError(Exception):
@@ -68,17 +65,17 @@ class SourceFile:
         section_comments: SectionComments,
         target_version: names.TargetVersion,
         registers: Callable[[Member], bool],
-    ) -> SourceFile:
+    ) -> Self:
         """Read the bodies of a module; none of a file under `# ordnung: skip-file` or of a class under `# ordnung: skip`.
 
         `registers` tells a function whose decorator may read its signature as it registers it.
         Raises `SourceError` for a source `ast` cannot read.
         """
-        if _PRAGMA_SKIP_FILE.search(source):
+        if skips_file(source):
             return cls(source, None, ())
 
         bom = codecs.BOM_UTF8 if source.startswith(codecs.BOM_UTF8) else b""
-        module, lines = _parsed(source.removeprefix(bom))
+        module, lines = _parse(source.removeprefix(bom))
         reader = _Reader(
             lines,
             Scopes(module),
@@ -144,8 +141,8 @@ class _Reader:
         """The bodies of a module, each class inside a body before the body."""
         read = list(self._classes_in(module, ()))
         if module.body:
-            first = first_line(module.body[0])
-            read.append(self._body(module.body, first, None, self._scopes.module))
+            above = first_line(module.body[0]) - 1  # the lines above the first statement head the module: they stay
+            read.append(self._body(module.body, above, owner=None, scope=self._scopes.module))
         return read
 
     def _classes_in(self, node: ast.AST, classes: tuple[str, ...]) -> Iterator[_ReadBody]:
@@ -162,7 +159,7 @@ class _Reader:
         if header_end >= node.body[0].lineno:
             return None  # a class on one line
         comment = self._lines.comment(header_end)
-        if comment is not None and _PRAGMA_SKIP.search(comment):
+        if comment is not None and parse_pragma(comment) == "skip":
             return None
 
         scope = self._scopes.of_class[node]
@@ -170,11 +167,12 @@ class _Reader:
         if around is None:  # pragma: no cover  # a class is inside a module at least
             raise AssertionError(node)
         owner = Owner(name=name, line=node.lineno, member=self._member_reader(around, frozenset()).read((node,)))
-        return self._body(node.body, header_end + 1, owner, scope)
+        return self._body(node.body, header_end, owner=owner, scope=scope)
 
-    def _body(self, statements: Sequence[ast.stmt], first: int, owner: Owner | None, scope: Scope) -> _ReadBody:
-        stretches = self._stretches(statements, first, with_leading=owner is not None)
-        code_parts = cut(stretches, self._section_comments)
+    def _body(self, statements: Sequence[ast.stmt], above: int, *, owner: Owner | None, scope: Scope) -> _ReadBody:
+        """A body read from its statements; the lines after line `above` and before them go with the first."""
+        stretches = self._stretches(statements, above)
+        code_parts = cut(stretches, section_comments=self._section_comments)
         reader = self._member_reader(
             scope, frozenset(name for stretch in stretches for name in bound_names(stretch.written))
         )
@@ -186,14 +184,14 @@ class _Reader:
             eager_annotations=self._eager_annotations,
             registers=lambda function: self._registers(reader.read((function,))),
         )
-        reads = names.reads(code_parts, scope, self._scopes, owners=_owners(owner))
+        reads = names.reads(code_parts, scope, self._scopes, receivers=_receivers(owner))
 
         parts = tuple(_part_of(code_parts, index, reader) for index in range(len(code_parts)))
         body = Body(owner=owner, parts=parts, needs=frozenset(needs), reads=frozenset(reads))
         top = stretches[0].first - len(stretches[0].leading)
         return _ReadBody(body=body, code_parts=code_parts, first=top, last=stretches[-1].last)
 
-    def _stretches(self, statements: Sequence[ast.stmt], first: int, *, with_leading: bool) -> list[Stretch]:
+    def _stretches(self, statements: Sequence[ast.stmt], above: int) -> list[Stretch]:
         """The statements of a body by the lines they take: those of a line together, as `a = 1; b = 2`."""
         groups: list[list[ast.stmt]] = []
         for statement in statements:
@@ -203,7 +201,6 @@ class _Reader:
                 groups.append([statement])
 
         stretches: list[Stretch] = []
-        above = first - 1 if with_leading else first_line(groups[0][0]) - 1  # the module keeps its head
         for group in groups:
             written = tuple(group)
             start = first_line(group[0])
@@ -228,7 +225,6 @@ class _Reader:
         return MemberReader(
             qualified_names=lambda node, line: self._scopes.qualified_names(node, scope, line=line),
             member_names=member_names,
-            assignments_are_fields=False,
         )
 
 
@@ -252,7 +248,7 @@ class _Writer:
             if body is writing or body.first < line or body.last > last:
                 continue  # the body written, before the lines asked, inside a body taken already, or past them
             written += [self._lines.text(number) for number in range(line, body.first)]
-            written += join(body.code_parts, arrangement, functools.partial(self._lines_inside, body))
+            written += join(body.code_parts, arrangement, code_of=functools.partial(self._lines_inside, body))
             line = body.last + 1
         written += [self._lines.text(number) for number in range(line, last + 1)]
         return written
@@ -261,7 +257,7 @@ class _Writer:
         return self.lines_of(stretch.first, stretch.last, writing=body)
 
 
-def _parsed(text: bytes) -> tuple[ast.Module, SourceLines]:
+def _parse(text: bytes) -> tuple[ast.Module, SourceLines]:
     """A source parsed, and its lines; a source with no end of line at its end read as if it had one.
 
     Raises `SourceError` for a source `ast` cannot read.
@@ -286,7 +282,7 @@ def _part_of(code_parts: Sequence[CodePart | CodeSection], index: int, reader: M
     return Part(member=member, is_section=False, line=statement.lineno, column=statement.col_offset)
 
 
-def _owners(owner: Owner | None) -> frozenset[str]:
+def _receivers(owner: Owner | None) -> frozenset[str]:
     """What the methods of a class read its members by: `self`, `cls`, or the name of the class; none in a module."""
     # shortcut: by the names as written, `self` and `cls`; a method with another first parameter reads by that
     if owner is None:

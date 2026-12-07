@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -20,7 +20,7 @@ class Reordered:
     placements: tuple[Placement, ...] = ()  # body by body, each in the order of the source, the module first
 
     @classmethod
-    def from_plans(cls, source: bytes, plans: Sequence[Plan]) -> Reordered:
+    def from_plans(cls, source: bytes, plans: Sequence[Plan]) -> Self:
         """The file in order, with the moves and the placements of the plans of its bodies."""
         placements = sorted(
             (placement for plan in plans for placement in plan.placements),

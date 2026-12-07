@@ -28,5 +28,5 @@ def test_plan_keeps_member_needed_at_import_above_its_user() -> None:
 
 
 def _planner() -> Planner:
-    settings = SettingsBuilder(SettingsTable()).settings()
+    settings = SettingsBuilder(SettingsTable()).build()
     return Planner(module_order=settings.module_order, class_orders=settings.class_orders, registers=~Anything())

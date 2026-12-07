@@ -89,7 +89,7 @@ class Scopes:
         self.accesses = visitor.accesses
         self._resolved: dict[Scope, list[Read]] = {}
         for access in self.accesses:
-            scope, bindings = self.bindings_of(access.name, access.scope, access.line)
+            scope, bindings = self.resolve(access.name, access.scope, line=access.line)
             if scope is not None:
                 self._resolved.setdefault(scope, []).append((access, bindings))
 
@@ -97,7 +97,7 @@ class Scopes:
         """Each read of a name that resolves to bindings of a scope, with those bindings."""
         return self._resolved.get(scope, [])
 
-    def bindings_of(self, name: str, scope: Scope, line: int) -> tuple[Scope | None, list[Binding]]:
+    def resolve(self, name: str, scope: Scope, *, line: int) -> tuple[Scope | None, list[Binding]]:
         """The scope a name read in a scope on a line resolves to, as Python resolves it, and the bindings it refers to.
 
         The nearest scope whose bindings the read sees wins, as `Scope.bindings_seen` tells them; `global` sends the
@@ -125,7 +125,7 @@ class Scopes:
         head, _, rest = dotted.partition(".")
         tail = f".{rest}" if rest else ""
 
-        found, bindings = self.bindings_of(head, scope, line)
+        found, bindings = self.resolve(head, scope, line=line)
         if found is None:
             return [f"builtins.{dotted}"] if head in _BUILTINS else []
         own = f"{found.prefix}{dotted}"

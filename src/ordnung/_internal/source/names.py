@@ -104,14 +104,14 @@ def reads(
     scope: Scope,
     scopes: Scopes,
     *,
-    owners: frozenset[str],
+    receivers: frozenset[str],
 ) -> set[tuple[int, int]]:
     """The pairs of indices of `parts`, each a part and another that reads what it defines, at import or later.
 
-    A part reads a name the body defines, or an attribute of one of `owners`, such as `self.save` in a class.
+    A part reads a name the body defines, or an attribute of one of `receivers`, such as `self.save` in a class.
     """
     found = {(definer, user) for definer, user, _ in _reads(parts, scope, scopes)}
-    if not owners:
+    if not receivers:
         return found
 
     stretches = [
@@ -119,7 +119,7 @@ def reads(
     ]
     definers = {name: definer for stretch, definer in stretches for name in bound_names(stretch.written)}
     for stretch, user in stretches:
-        attributes = _attributes_of(stretch.written, owners)
+        attributes = _attributes_of(stretch.written, receivers)
         found |= {(definer, user) for attribute in attributes if (definer := definers.get(attribute, user)) != user}
     return found
 
@@ -201,11 +201,11 @@ def _counts_at_import(
             return eager_annotations
 
 
-def _attributes_of(written: Sequence[ast.stmt], owners: frozenset[str]) -> list[str]:
-    """The names of the attributes of `owners` that statements read, as `save` of `self.save`."""
+def _attributes_of(written: Sequence[ast.stmt], receivers: frozenset[str]) -> list[str]:
+    """The names of the attributes of `receivers` that statements read, as `save` of `self.save`."""
     return [
         node.attr
         for statement in written
         for node in ast.walk(statement)
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in owners
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in receivers
     ]

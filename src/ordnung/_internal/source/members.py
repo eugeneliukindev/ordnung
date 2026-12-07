@@ -22,7 +22,6 @@ class MemberReader:
 
     qualified_names: Callable[[ast.expr, int], Sequence[str]]  # of a node read on a line, in the scope of the body
     member_names: frozenset[str]  # the names the body defines
-    assignments_are_fields: bool
 
     def read(self, written: Written) -> Member:
         """The member the statements of a part start with, which names it."""
@@ -68,7 +67,6 @@ class MemberReader:
             passes_module_name=any(
                 isinstance(argument, ast.Name) and argument.id == "__name__" for argument in arguments
             ),
-            assignments_are_fields=self.assignments_are_fields,
         )
 
     def _full_names(self, nodes: Iterable[ast.expr]) -> frozenset[str]:

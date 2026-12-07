@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-from typing import TYPE_CHECKING
+import hashlib
+from typing import TYPE_CHECKING, Self
 
 import msgspec
 
@@ -22,6 +23,11 @@ class FileState:
     root: Path  # of its config: the cache lives there
     path: Path
     digest: str
+
+    @classmethod
+    def of(cls, root: Path, path: Path, *, settings: bytes, source: bytes) -> Self:
+        """The state of a file by its source and the settings it is read by, written out as bytes."""
+        return cls(root=root, path=path, digest=hashlib.sha256(b"\0".join((settings, source))).hexdigest())
 
 
 class Cache:
@@ -41,11 +47,11 @@ class Cache:
 
     def knows_in_order(self, state: FileState) -> bool:
         """Whether the file was in order when it was as it is now."""
-        return self._digests_of(state.root).get(_key(state)) == state.digest
+        return self._load_digests(state.root).get(_key(state)) == state.digest
 
     def remember_in_order(self, state: FileState) -> None:
         """Note the file as in order as it is now; `save` writes it."""
-        self._digests_of(state.root)[_key(state)] = state.digest
+        self._load_digests(state.root)[_key(state)] = state.digest
         self._remembered.add(state.root)
 
     def save(self) -> None:
@@ -60,7 +66,7 @@ class Cache:
         (directory / ".gitignore").write_text(_IGNORE_ALL, encoding="utf-8")
         (directory / self._version / "in-order.json").write_bytes(msgspec.json.encode(self._digests[root]))
 
-    def _digests_of(self, root: Path) -> dict[str, str]:
+    def _load_digests(self, root: Path) -> dict[str, str]:
         if root not in self._digests:
             stored = root / _DIRECTORY / self._version / "in-order.json"
             try:

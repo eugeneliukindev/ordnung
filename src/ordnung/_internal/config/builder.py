@@ -80,7 +80,7 @@ class SettingsBuilder:
     def __init__(self, written: SettingsTable) -> None:
         """Take the tables as the user writes them, or as overrides leave them."""
         self._written = written
-        self.table = _resolved(written)
+        self.table = _with_presets(written)
 
     def for_file(self, relative: str) -> SettingsBuilder:
         """The settings of a file, by its path from the config: each override whose patterns match it laid over."""
@@ -93,12 +93,12 @@ class SettingsBuilder:
         # each override is checked as the config is read; groups only add up, so together they hold too
         return SettingsBuilder(functools.reduce(_laid_over, applied, self.table))
 
-    def settings(self) -> Settings:
+    def build(self) -> Settings:
         """What the core orders a file by.
 
         Raises `ConfigMistake` for the first mistake: of a group, of an order, of the match of an order of some classes.
         """
-        return _settings_of(self.table)
+        return _build_settings(self.table)
 
     def mistake(self) -> ConfigMistake | None:
         """The first mistake of the settings, of an override laid over them, or a group of the user in no order."""
@@ -108,11 +108,11 @@ class SettingsBuilder:
         ]
         for under, table in (("", self.table), *overridden):
             try:
-                _settings_of(table)
+                _build_settings(table)
             except ConfigMistake as mistake:
                 return ConfigMistake(key=f"{under}{mistake.key}", reason=mistake.reason)
 
-        return _unused_group(self._written)
+        return _unused_group_mistake(self._written)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -147,7 +147,7 @@ class _OrderNames:
             elif entry == REST and nest is not None:
                 yield nest.name, nest, sort
             else:
-                place = self._place_of(entry, sort=sort)
+                place = self._resolve_place(entry, sort=sort)
                 if place is None:
                     reason = f"no group `{entry}`: neither a built-in group of a {self.body_kind} nor one of {self.body_kind}.groups"
                     raise ConfigMistake(key=self.key, reason=reason)
@@ -155,7 +155,7 @@ class _OrderNames:
                 self._check_below(entry, place, nest=nest)
                 yield entry, place, sort
 
-    def _place_of(self, name: str, *, sort: Sort | None) -> Place | None:
+    def _resolve_place(self, name: str, *, sort: Sort | None) -> Place | None:
         """The place a name stands for; `None` for a name of no group."""
         slot = name.removeprefix(NAME_SLOT)
         group = self.groups.get(name)
@@ -168,7 +168,7 @@ class _OrderNames:
         if name.startswith(NAME_SLOT):
             return UserGroup(name=name, condition=Named(slot), sort=sort) if slot else None
         if group is not None:
-            return UserGroup(name=name, condition=_filter_of(group, self.builtin), sort=group.sort or sort)
+            return UserGroup(name=name, condition=_build_filter(group, self.builtin), sort=group.sort or sort)
         return self.builtin.get(name)
 
     def _check_below(self, name: str, place: Place, *, nest: BuiltinGroup | None) -> None:
@@ -195,7 +195,7 @@ class _OrderNames:
             raise ConfigMistake(key=self.key, reason=f"`{name}` is not below `{nest.name}`")
 
 
-def _resolved(table: SettingsTable) -> SettingsTable:
+def _with_presets(table: SettingsTable) -> SettingsTable:
     """The settings with what their preset and built-in orders of classes bring, where the user sets nothing.
 
     An order left out is that of the preset, and `"..."` in an order is the order of the preset written out in its
@@ -230,33 +230,43 @@ def _resolved(table: SettingsTable) -> SettingsTable:
     return msgspec.structs.replace(table, module=module_table, class_=class_table)
 
 
-def _settings_of(table: SettingsTable) -> Settings:
+def _build_settings(table: SettingsTable) -> Settings:
     """What the core orders a file by, of its settings, resolved first if they are not.
 
     Raises `ConfigMistake` for the first mistake of the settings: of a group, of an order, of the match of an order of
     some classes.
     """
-    table = _resolved(table)
+    table = _with_presets(table)
     class_groups = table.class_.groups
-    _refuse_group_mistakes(table)
+    _check_groups(table)
 
     default = ClassOrder(
         name=None,
-        order=_order_of("class.group-order", table.class_.group_order or (), BodyKind.CLASS, class_groups, table.sort),
+        order=_build_order(
+            "class.group-order",
+            table.class_.group_order or (),
+            body_kind=BodyKind.CLASS,
+            groups=class_groups,
+            sort=table.sort,
+        ),
         assignments_are_fields=False,
     )
     own = [
-        _class_order_of(f"class.overrides[{index}]", order, class_groups, table.sort)
+        _build_class_order(f"class.overrides[{index}]", order, groups=class_groups, sort=table.sort)
         for index, order in enumerate(table.class_.class_orders)
     ]
     builtin = [
-        _class_order_of(f"class.builtin.{name}", builtin_order_of(name).order, class_groups, table.sort)
+        _build_class_order(f"class.builtin.{name}", builtin_order_of(name).order, groups=class_groups, sort=table.sort)
         for name in table.class_.builtin
     ]
 
     return Settings(
-        module_order=_order_of(
-            "module.group-order", table.module.group_order or (), BodyKind.MODULE, table.module.groups, table.sort
+        module_order=_build_order(
+            "module.group-order",
+            table.module.group_order or (),
+            body_kind=BodyKind.MODULE,
+            groups=table.module.groups,
+            sort=table.sort,
         ),
         class_orders=ClassOrders([*own, *builtin], default=default),
         section_comments=table.section_comments,
@@ -265,7 +275,7 @@ def _settings_of(table: SettingsTable) -> Settings:
     )
 
 
-def _unused_group(table: SettingsTable) -> ConfigMistake | None:  # noqa: WPS210 - each body of each table
+def _unused_group_mistake(table: SettingsTable) -> ConfigMistake | None:  # noqa: WPS210 - each body of each table
     """The first group of the user, of the config or of an override, that no order of its body lists.
 
     Takes the settings as the user writes them, not resolved: the groups of the preset need no order.
@@ -297,7 +307,7 @@ def _names_in(order: Sequence[str | NestedOrderTable]) -> Iterator[str]:
             yield entry
 
 
-def _filter_of(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Condition:
+def _build_filter(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Condition:
     """The condition of the filters a group sets, all of them; with none set, every member fits.
 
     The names of `kind` are looked up in `builtin`, and fit nothing when none of them is there.
@@ -323,9 +333,10 @@ def _filter_of(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Condit
     return functools.reduce(lambda left, right: left & right, filters)
 
 
-def _order_of(
+def _build_order(
     key: str,
     entries: Sequence[str | NestedOrderTable],
+    *,
     body_kind: BodyKind,
     groups: Mapping[str, GroupTable],
     sort: Sort,
@@ -364,7 +375,7 @@ def _below(group: BuiltinGroup | None, nest: BuiltinGroup) -> bool:
     return group is nest
 
 
-def _refuse_group_mistakes(table: SettingsTable) -> None:
+def _check_groups(table: SettingsTable) -> None:
     """Raise `ConfigMistake` for the first group of the user that is wrong, of a module or of a class."""
     for body_kind, groups in ((BodyKind.MODULE, table.module.groups), (BodyKind.CLASS, table.class_.groups)):
         for name, group in groups.items():
@@ -375,10 +386,10 @@ def _refuse_group_mistakes(table: SettingsTable) -> None:
 
 def _listed_names(table: SettingsTable) -> dict[BodyKind, set[str]]:
     """The names the orders of each body list, in the settings and in each override laid over them."""
-    base = _resolved(table)
+    base = _with_presets(table)
     listed: dict[BodyKind, set[str]] = {BodyKind.MODULE: set(), BodyKind.CLASS: set()}
 
-    for variant in (base, *(_resolved(_laid_over(base, override)) for override in table.file_overrides)):
+    for variant in (base, *(_with_presets(_laid_over(base, override)) for override in table.file_overrides)):
         class_orders = (
             variant.class_.group_order or (),
             *(override.group_order for override in variant.class_.class_orders),
@@ -390,9 +401,10 @@ def _listed_names(table: SettingsTable) -> dict[BodyKind, set[str]]:
     return listed
 
 
-def _class_order_of(
+def _build_class_order(
     key: str,
     class_order: ClassOrderTable,
+    *,
     groups: Mapping[str, GroupTable],
     sort: Sort,
 ) -> tuple[Condition, ClassOrder]:
@@ -406,19 +418,19 @@ def _class_order_of(
         raise ConfigMistake(key=f"{key}.match", reason=f"no group of a module `{unknown}`")
 
     match = class_order.match
-    fits = _filter_of(
+    fits = _build_filter(
         GroupTable(kind=match.kind, name=match.name, base=match.base, decorator=match.decorator),
         module_builtin,
     )
 
     return fits, ClassOrder(
         name=class_order.name or key.removeprefix("class.builtin."),
-        order=_order_of(
+        order=_build_order(
             f"{key}.group-order",
             class_order.group_order,
-            BodyKind.CLASS,
-            groups,
-            sort,
+            body_kind=BodyKind.CLASS,
+            groups=groups,
+            sort=sort,
         ),
         assignments_are_fields=class_order.plain_assignments is PlainAssignments.FIELD,
     )

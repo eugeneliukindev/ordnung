@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import concurrent.futures
 import dataclasses
-import hashlib
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import msgspec
 
@@ -22,8 +21,23 @@ if TYPE_CHECKING:
 
     from ordnung._internal.config.builder import SettingsBuilder
     from ordnung._internal.config.files import ConfigFiles
-    from ordnung._internal.outside.cache import Cache, NoCache
     from ordnung._internal.outside.formatters import Formatter, FormatterName
+
+
+class InOrderCache(Protocol):
+    """The files a run found in order before: such a file, as it was then, is not read again."""
+
+    def knows_in_order(self, state: FileState, /) -> bool:
+        """Whether the file was in order when it was as it is now."""
+        ...
+
+    def remember_in_order(self, state: FileState, /) -> None:
+        """Note the file as in order as it is now; `save` keeps it for the next run."""
+        ...
+
+    def save(self) -> None:
+        """Keep what was remembered for the next run."""
+        ...
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -76,7 +90,7 @@ class Run:
         config_files: ConfigFiles,
         *,
         formatter: FormatterName | None,
-        cache: Cache | NoCache,
+        cache: InOrderCache,
     ) -> None:
         """Take where the configs come from, the formatter of every file in place of that of its config, the cache."""
         self._config_files = config_files
@@ -110,7 +124,7 @@ class Run:
 
         with _pool_for(sum(not job.known_in_order for job in jobs)) as executor:
             futures = [
-                None if job.known_in_order else executor.submit(reorder, job.source, job.builder.settings())
+                None if job.known_in_order else executor.submit(reorder, job.source, job.builder.build())
                 for job in jobs
             ]
             outcomes = [
@@ -124,11 +138,7 @@ class Run:
     def _job(self, path: Path, source: bytes) -> _Job:
         config_file = self._config_files.find(path)
         builder = config_file.for_file(path)
-        state = FileState(
-            root=config_file.root,
-            path=path,
-            digest=hashlib.sha256(b"\0".join((msgspec.json.encode(builder.table), source))).hexdigest(),
-        )
+        state = FileState.of(config_file.root, path, settings=msgspec.json.encode(builder.table), source=source)
         return _Job(
             state=state,
             source=source,

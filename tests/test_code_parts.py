@@ -5,7 +5,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from ordnung._internal.cli.report import RULES
 from ordnung._internal.source.code_parts import SectionComments
+from ordnung._internal.source.comments import is_noqa
 from ordnung._internal.source.file import SourceFile
 from ordnung._internal.source.names import TargetVersion
 
@@ -214,6 +216,14 @@ def test_attached_section_comment_moves_with_member() -> None:
     )
 
     assert _shape(body) == ["member", "member"]
+
+
+def test_noqa_obeys_every_code_ordnung_reports() -> None:
+    noqas = [f"# noqa: {rule.code}" for rule in RULES]
+
+    obeyed = [is_noqa(noqa) for noqa in noqas]
+
+    assert all(obeyed)
 
 
 def _body(source: str, section_comments: SectionComments) -> Body:

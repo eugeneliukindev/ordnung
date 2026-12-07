@@ -50,9 +50,9 @@ class Files:
 
     def _is_excluded(self, path: Path, *, directory: bool) -> bool:
         relative = path.absolute().relative_to(self._root.absolute(), walk_up=True).as_posix()
-        if _matches(self._excluded, relative, directory=directory):
-            return True
-        return self._gitignore and self._is_ignored(path.absolute(), directory=directory)
+        return _matches(self._excluded, relative, directory=directory) or (
+            self._gitignore and self._is_ignored(path.absolute(), directory=directory)
+        )
 
     def _is_ignored(self, path: Path, *, directory: bool) -> bool:
         """Whether a `.gitignore` between the root and the path ignores it.
@@ -61,15 +61,14 @@ class Files:
         ignores, and the global one and `.git/info/exclude` are not read; read them as git does if a user needs it.
         """
         root = self._root.absolute()
-        for parent in reversed(path.parents):
-            if not parent.is_relative_to(root):
-                continue
-            spec = self._spec_of(parent)
-            if spec is not None and _matches(spec, path.relative_to(parent).as_posix(), directory=directory):
-                return True
-        return False
+        return any(
+            (spec := self._load_gitignore(parent)) is not None
+            and _matches(spec, path.relative_to(parent).as_posix(), directory=directory)
+            for parent in reversed(path.parents)
+            if parent.is_relative_to(root)
+        )
 
-    def _spec_of(self, directory: Path) -> pathspec.GitIgnoreSpec | None:
+    def _load_gitignore(self, directory: Path) -> pathspec.GitIgnoreSpec | None:
         if directory not in self._ignored_by:
             gitignore = directory / ".gitignore"
             lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.is_file() else None
