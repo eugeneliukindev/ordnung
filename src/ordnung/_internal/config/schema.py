@@ -165,7 +165,8 @@ class ClassTable(_Table, frozen=True, omit_defaults=True):
     group_order: tuple[str | NestedOrderTable, ...] | None = None  # `None`: that of the preset
     groups: dict[str, GroupTable] = msgspec.field(default_factory=dict[str, GroupTable])
     builtin: tuple[BuiltinOrder, ...] = ()
-    overrides: tuple[ClassOrderTable, ...] = ()  # the first whose `match` fits a class wins
+    # `class.overrides` of the config; the first whose `match` fits a class wins
+    class_orders: tuple[ClassOrderTable, ...] = msgspec.field(default=(), name="overrides")
 
 
 class SettingsTable(_Table, frozen=True):
@@ -190,10 +191,11 @@ class SettingsTable(_Table, frozen=True):
     module: ModuleTable = msgspec.field(default_factory=ModuleTable)
     class_: ClassTable = msgspec.field(default_factory=ClassTable, name=_CLASS)
 
-    overrides: tuple[OverrideTable, ...] = ()  # each later one over those before it
+    # `overrides` of the config; each later one over those before it
+    file_overrides: tuple[FileOverrideTable, ...] = msgspec.field(default=(), name="overrides")
 
 
-class OverrideTable(_Table, frozen=True, omit_defaults=True):
+class FileOverrideTable(_Table, frozen=True, omit_defaults=True):
     """Settings for the files of some patterns of `.gitignore`, from the directory of the config."""
 
     files: tuple[str, ...]

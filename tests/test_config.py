@@ -272,7 +272,7 @@ def test_group_listed_in_order_of_some_classes_takes_its_place_out_of_preset_ord
 
     result = _run("check", "--show-settings", "top.py")
 
-    order = _settings(result).class_.overrides[0].group_order
+    order = _settings(result).class_.class_orders[0].group_order
     assert (order[0], order[1], order.count("property")) == ("property", "docstring", 1)
 
 
@@ -388,7 +388,10 @@ def test_order_of_some_classes_is_shown_as_written() -> None:
 
     result = _run("check", "--show-settings", "top.py")
 
-    assert ("[[class.overrides]]" in result.stdout, [order.name for order in _settings(result).class_.overrides]) == (
+    assert (
+        "[[class.overrides]]" in result.stdout,
+        [order.name for order in _settings(result).class_.class_orders],
+    ) == (
         True,
         ["tests"],
     )
@@ -403,7 +406,7 @@ def test_override_of_class_order_keeps_orders_of_some_classes() -> None:
 
     result = _run("check", "--show-settings", "top.py")
 
-    overrides = [order.name for order in _settings(result).class_.overrides]
+    overrides = [order.name for order in _settings(result).class_.class_orders]
 
     assert (_settings(result).class_.group_order, overrides) == (("method", "*"), ["tests"])
 

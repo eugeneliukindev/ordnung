@@ -321,7 +321,7 @@ def _shown_instead(
         found = config_files.find(show_settings)
         source = "the defaults" if found.source is None else _shown(found.source)
         click.echo(f"# the settings of {_shown(show_settings)}, from {source}")
-        table = msgspec.structs.replace(found.for_file(show_settings).table, overrides=())  # applied above
+        table = msgspec.structs.replace(found.for_file(show_settings).table, file_overrides=())  # applied above
         click.echo(msgspec.toml.encode(table).decode(), nl=False)
         return True
 

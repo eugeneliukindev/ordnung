@@ -50,7 +50,7 @@ from ordnung._internal.domain.order import (
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
-    from ordnung._internal.config.schema import ClassOrderTable, OverrideTable, SettingsTable
+    from ordnung._internal.config.schema import ClassOrderTable, FileOverrideTable, SettingsTable
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.order import Place
 
@@ -86,7 +86,7 @@ class SettingsBuilder:
         """The settings of a file, by its path from the config: each override whose patterns match it laid over."""
         applied = [
             override
-            for override in self.table.overrides
+            for override in self.table.file_overrides
             if pathspec.GitIgnoreSpec.from_lines(override.files).match_file(relative)
         ]
 
@@ -104,7 +104,7 @@ class SettingsBuilder:
         """The first mistake of the settings, of an override laid over them, or a group of the user in no order."""
         overridden = [
             (f"overrides[{index}].", _laid_over(self.table, override))
-            for index, override in enumerate(self.table.overrides)
+            for index, override in enumerate(self.table.file_overrides)
         ]
         for under, table in (("", self.table), *overridden):
             try:
@@ -212,16 +212,18 @@ def _resolved(table: SettingsTable) -> SettingsTable:
     class_order = preset.class_.group_order or ()
     module_table = msgspec.structs.replace(
         table.module,
-        group_order=_written_out(table.module.group_order, preset=module_order),
+        group_order=_expanded(table.module.group_order, preset=module_order),
         groups={**(preset.module.groups), **table.module.groups},
     )
     class_table = msgspec.structs.replace(
         table.class_,
-        group_order=_written_out(table.class_.group_order, preset=class_order),
+        group_order=_expanded(table.class_.group_order, preset=class_order),
         groups={**class_groups, **table.class_.groups},
-        overrides=tuple(
-            msgspec.structs.replace(override, group_order=_written_out(override.group_order, preset=class_order))
-            for override in table.class_.overrides
+        class_orders=tuple(
+            msgspec.structs.replace(
+                class_order_table, group_order=_expanded(class_order_table.group_order, preset=class_order)
+            )
+            for class_order_table in table.class_.class_orders
         ),
     )
 
@@ -245,7 +247,7 @@ def _settings_of(table: SettingsTable) -> Settings:
     )
     own = [
         _class_order_of(f"class.overrides[{index}]", order, class_groups, table.sort)
-        for index, order in enumerate(table.class_.overrides)
+        for index, order in enumerate(table.class_.class_orders)
     ]
     builtin = [
         _class_order_of(f"class.builtin.{name}", builtin_order_of(name).order, class_groups, table.sort)
@@ -271,7 +273,7 @@ def _unused_group(table: SettingsTable) -> ConfigMistake | None:  # noqa: WPS210
     listed = _listed_names(table)
     overrides = [
         (f"overrides[{index}].", override.module or ModuleTable(), override.class_ or ClassTable())
-        for index, override in enumerate(table.overrides)
+        for index, override in enumerate(table.file_overrides)
     ]
 
     for under, module, class_ in (("", table.module, table.class_), *overrides):
@@ -376,10 +378,10 @@ def _listed_names(table: SettingsTable) -> dict[BodyKind, set[str]]:
     base = _resolved(table)
     listed: dict[BodyKind, set[str]] = {BodyKind.MODULE: set(), BodyKind.CLASS: set()}
 
-    for variant in (base, *(_resolved(_laid_over(base, override)) for override in table.overrides)):
+    for variant in (base, *(_resolved(_laid_over(base, override)) for override in table.file_overrides)):
         class_orders = (
             variant.class_.group_order or (),
-            *(override.group_order for override in variant.class_.overrides),
+            *(override.group_order for override in variant.class_.class_orders),
             *(builtin_order_of(name).order.group_order for name in variant.class_.builtin),
         )
         listed[BodyKind.MODULE].update(_names_in(variant.module.group_order or ()))
@@ -422,7 +424,7 @@ def _class_order_of(
     )
 
 
-def _written_out(
+def _expanded(
     order: tuple[str | NestedOrderTable, ...] | None,
     *,
     preset: tuple[str | NestedOrderTable, ...],
@@ -470,7 +472,7 @@ def _group_mistake(name: str, group: GroupTable, *, body_kind: BodyKind) -> str 
     return None
 
 
-def _laid_over(table: SettingsTable, override: OverrideTable) -> SettingsTable:
+def _laid_over(table: SettingsTable, override: FileOverrideTable) -> SettingsTable:
     """The settings with what an override sets in place of theirs.
 
     Each key set replaces the one of the settings, but the groups of `module` and of `class`, which add to theirs.
@@ -495,7 +497,7 @@ def _laid_over(table: SettingsTable, override: OverrideTable) -> SettingsTable:
             group_order=override.class_.group_order or table.class_.group_order,
             groups={**table.class_.groups, **override.class_.groups},
             builtin=override.class_.builtin or table.class_.builtin,
-            overrides=override.class_.overrides or table.class_.overrides,
+            class_orders=override.class_.class_orders or table.class_.class_orders,
         )
 
     return msgspec.structs.replace(table, **changes)
