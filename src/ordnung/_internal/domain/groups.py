@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, override
 
+from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
     Annotated,
     Assigned,
@@ -411,3 +412,8 @@ def classify(member: Member, groups: Sequence[BuiltinGroup]) -> frozenset[Builti
             fitting.add(group)
 
     return frozenset(fitting - {child.parent for child in fitting})
+
+
+def builtin_groups(kind: BodyKind) -> Sequence[BuiltinGroup]:
+    """The built-in groups of a module or of a class, a parent before its children."""
+    return MODULE_GROUPS if kind is BodyKind.MODULE else CLASS_GROUPS

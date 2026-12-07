@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import dataclasses
+import enum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ordnung._internal.domain.member import Member
+
+
+class BodyKind(enum.StrEnum):
+    """What a body is the body of: a module or a class."""
+
+    MODULE = "module"
+    CLASS = "class"
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -34,7 +42,12 @@ class Body:
 
     owner: Owner | None  # `None` for the module
     parts: tuple[Part, ...]
-    needs: frozenset[tuple[int, int]]  # indices of `parts`: a unit, and a later one that needs it at import
-    reads: frozenset[tuple[int, int]] = (
-        frozenset()
-    )  # indices of `parts`: a unit, and another that reads what it defines
+    # indices of `parts`: a part, and a later one that needs it at import
+    needs: frozenset[tuple[int, int]]
+    # indices of `parts`: a part, and another that reads what it defines, at import or later
+    reads: frozenset[tuple[int, int]] = frozenset()
+
+    @property
+    def kind(self) -> BodyKind:
+        """Whether the body is that of the module or of a class."""
+        return BodyKind.MODULE if self.owner is None else BodyKind.CLASS

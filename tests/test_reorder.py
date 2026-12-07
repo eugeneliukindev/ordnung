@@ -10,7 +10,8 @@ from ordnung._internal.config.builder import SettingsBuilder
 from ordnung._internal.config.files import read_config_file
 from ordnung._internal.config.schema import SettingsTable
 from ordnung._internal.core.reorder import reorder
-from ordnung._internal.domain.planner import Move, Scope
+from ordnung._internal.domain.body import BodyKind
+from ordnung._internal.domain.planner import Move
 from ordnung._internal.source.file import SourceError
 
 if TYPE_CHECKING:
@@ -52,7 +53,7 @@ def test_move_is_the_fewest_members_that_explain_order() -> None:
     result = reorder(source, SettingsBuilder(SettingsTable()).settings())
 
     assert result.moves == (
-        Move(scope=Scope.CLASS, name="LIMIT", group="constant", line=9, column=4, after=None, after_group=None),
+        Move(body_kind=BodyKind.CLASS, name="LIMIT", group="constant", line=9, column=4, after=None, after_group=None),
     )
 
 

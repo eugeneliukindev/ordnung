@@ -10,7 +10,7 @@ import json
 import operator
 from typing import TYPE_CHECKING, TypedDict, assert_never
 
-from ordnung._internal.domain.planner import Scope
+from ordnung._internal.domain.body import BodyKind
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 class Rule:
     """A code of a violation, what it means, and why it matters."""
 
-    scope: Scope
+    body_kind: BodyKind
     code: str
     summary: str
     explanation: str  # paragraphs parted by a blank line, each one line, wrapped as it is printed
@@ -31,7 +31,7 @@ class Rule:
 
 RULES = (
     Rule(
-        scope=Scope.MODULE,
+        body_kind=BodyKind.MODULE,
         code="ORD001",
         summary="a member of a module out of order",
         explanation=(
@@ -41,7 +41,7 @@ RULES = (
         ),
     ),
     Rule(
-        scope=Scope.CLASS,
+        body_kind=BodyKind.CLASS,
         code="ORD002",
         summary="a member of a class out of order",
         explanation=(
@@ -84,7 +84,7 @@ class Violation:
     @property
     def code(self) -> str:
         """The code of the rule the member breaks."""
-        return rule_of(self.move.scope).code
+        return rule_of(self.move.body_kind).code
 
     @property
     def message(self) -> str:
@@ -122,14 +122,14 @@ def render_violations(violations: Sequence[Violation], output_format: OutputForm
             assert_never(output_format)
 
 
-def rule_of(scope: Scope) -> Rule:
+def rule_of(body_kind: BodyKind) -> Rule:
     """The rule of the members of a scope."""
-    return next(rule for rule in RULES if rule.scope is scope)
+    return next(rule for rule in RULES if rule.body_kind is body_kind)
 
 
 def render_statistics(violations: Sequence[Violation]) -> str:
     """The count of the violations of each code, most first."""
-    counts = collections.Counter(violation.move.scope for violation in violations)
+    counts = collections.Counter(violation.move.body_kind for violation in violations)
     rules = [(rule_of(scope), count) for scope, count in counts.most_common()]
     return "".join(f"{count:>5}\t{rule.code}\t{rule.summary}\n" for rule, count in rules)
 

@@ -6,7 +6,6 @@ The turning finds the mistakes the types of the tables cannot tell: how the grou
 from __future__ import annotations
 
 import dataclasses
-import enum
 import functools
 from typing import TYPE_CHECKING
 
@@ -25,6 +24,7 @@ from ordnung._internal.config.schema import (
     PlainAssignments,
 )
 from ordnung._internal.core.settings import Settings
+from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
     Annotated,
     Anything,
@@ -35,7 +35,7 @@ from ordnung._internal.domain.conditions import (
     Named,
     Visible,
 )
-from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS, BuiltinGroup, InGroup
+from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS, BuiltinGroup, InGroup, builtin_groups
 from ordnung._internal.domain.order import (
     ANY_PRIVATE,
     AnyPrivate,
@@ -67,18 +67,6 @@ class ConfigMistake(Exception):  # noqa: N818 - a mistake of the user, not an er
 
         self.key = key
         self.reason = reason
-
-
-class _Scope(enum.StrEnum):
-    """A body ordnung orders, in the words of the config and of its mistakes."""
-
-    MODULE = "module"
-    CLASS = "class"
-
-    @property
-    def builtin(self) -> Sequence[BuiltinGroup]:
-        """The built-in groups of the scope."""
-        return MODULE_GROUPS if self is _Scope.MODULE else CLASS_GROUPS
 
 
 class SettingsBuilder:
@@ -134,7 +122,7 @@ class _OrderNames:
     key: str
     builtin: Mapping[str, BuiltinGroup]
     groups: Mapping[str, GroupTable]
-    scope: _Scope
+    body_kind: BodyKind
 
     def written_out(  # noqa: WPS231 - a case for each kind of entry, inside a nested order or not
         self,
@@ -151,7 +139,7 @@ class _OrderNames:
             if isinstance(entry, NestedOrderTable):
                 inner = self.builtin.get(entry.group)
                 if inner is None:
-                    reason = f"no built-in group `{entry.group}` of a {self.scope} to nest"
+                    reason = f"no built-in group `{entry.group}` of a {self.body_kind} to nest"
                     raise ConfigMistake(key=self.key, reason=reason)
 
                 self._check_below(entry.group, inner, nest=nest)
@@ -161,9 +149,7 @@ class _OrderNames:
             else:
                 place = self._place_of(entry, sort=sort)
                 if place is None:
-                    reason = (
-                        f"no group `{entry}`: neither a built-in group of a {self.scope} nor one of {self.scope}.groups"
-                    )
+                    reason = f"no group `{entry}`: neither a built-in group of a {self.body_kind} nor one of {self.body_kind}.groups"
                     raise ConfigMistake(key=self.key, reason=reason)
 
                 self._check_below(entry, place, nest=nest)
@@ -254,7 +240,7 @@ def _settings_of(table: SettingsTable) -> Settings:
 
     default = ClassOrder(
         name=None,
-        order=_order_of("class.group-order", table.class_.group_order or (), _Scope.CLASS, class_groups, table.sort),
+        order=_order_of("class.group-order", table.class_.group_order or (), BodyKind.CLASS, class_groups, table.sort),
         assignments_are_fields=False,
     )
     own = [
@@ -268,7 +254,7 @@ def _settings_of(table: SettingsTable) -> Settings:
 
     return Settings(
         module_order=_order_of(
-            "module.group-order", table.module.group_order or (), _Scope.MODULE, table.module.groups, table.sort
+            "module.group-order", table.module.group_order or (), BodyKind.MODULE, table.module.groups, table.sort
         ),
         class_orders=ClassOrders([*own, *builtin], default=default),
         section_comments=table.section_comments,
@@ -277,8 +263,8 @@ def _settings_of(table: SettingsTable) -> Settings:
     )
 
 
-def _unused_group(table: SettingsTable) -> ConfigMistake | None:  # noqa: WPS210 - each scope of each table
-    """The first group of the user, of the config or of an override, that no order of its scope lists.
+def _unused_group(table: SettingsTable) -> ConfigMistake | None:  # noqa: WPS210 - each body of each table
+    """The first group of the user, of the config or of an override, that no order of its body lists.
 
     Takes the settings as the user writes them, not resolved: the groups of the preset need no order.
     """
@@ -289,11 +275,11 @@ def _unused_group(table: SettingsTable) -> ConfigMistake | None:  # noqa: WPS210
     ]
 
     for under, module, class_ in (("", table.module, table.class_), *overrides):
-        for scope, groups in ((_Scope.MODULE, module.groups), (_Scope.CLASS, class_.groups)):
-            unused = next((name for name in groups if name not in listed[scope]), None)
+        for body_kind, groups in ((BodyKind.MODULE, module.groups), (BodyKind.CLASS, class_.groups)):
+            unused = next((name for name in groups if name not in listed[body_kind]), None)
             if unused is not None:
                 return ConfigMistake(
-                    key=f"{under}{scope}.groups.{unused}", reason=f"the group is in no order of a {scope}"
+                    key=f"{under}{body_kind}.groups.{unused}", reason=f"the group is in no order of a {body_kind}"
                 )
 
     return None
@@ -338,7 +324,7 @@ def _filter_of(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Condit
 def _order_of(
     key: str,
     entries: Sequence[str | NestedOrderTable],
-    scope: _Scope,
+    body_kind: BodyKind,
     groups: Mapping[str, GroupTable],
     sort: Sort,
 ) -> Order:
@@ -353,9 +339,9 @@ def _order_of(
 
     names = _OrderNames(
         key=key,
-        builtin={group.name: group for group in scope.builtin},
+        builtin={group.name: group for group in builtin_groups(body_kind)},
         groups=groups,
-        scope=scope,
+        body_kind=body_kind,
     )
 
     for name, place, place_sort in names.written_out(entries):
@@ -366,7 +352,7 @@ def _order_of(
         if isinstance(place, BuiltinGroup) and place_sort is not None:
             sorts[place] = place_sort
 
-    return Order(places, builtin=scope.builtin, sort=sort, sorts=sorts)
+    return Order(places, builtin=builtin_groups(body_kind), sort=sort, sorts=sorts)
 
 
 def _below(group: BuiltinGroup | None, nest: BuiltinGroup) -> bool:
@@ -378,17 +364,17 @@ def _below(group: BuiltinGroup | None, nest: BuiltinGroup) -> bool:
 
 def _refuse_group_mistakes(table: SettingsTable) -> None:
     """Raise `ConfigMistake` for the first group of the user that is wrong, of a module or of a class."""
-    for scope, groups in ((_Scope.MODULE, table.module.groups), (_Scope.CLASS, table.class_.groups)):
+    for body_kind, groups in ((BodyKind.MODULE, table.module.groups), (BodyKind.CLASS, table.class_.groups)):
         for name, group in groups.items():
-            reason = _group_mistake(name, group, scope=scope)
+            reason = _group_mistake(name, group, body_kind=body_kind)
             if reason is not None:
-                raise ConfigMistake(key=f"{scope}.groups.{name}", reason=reason)
+                raise ConfigMistake(key=f"{body_kind}.groups.{name}", reason=reason)
 
 
-def _listed_names(table: SettingsTable) -> dict[_Scope, set[str]]:
-    """The names the orders of each scope list, in the settings and in each override laid over them."""
+def _listed_names(table: SettingsTable) -> dict[BodyKind, set[str]]:
+    """The names the orders of each body list, in the settings and in each override laid over them."""
     base = _resolved(table)
-    listed: dict[_Scope, set[str]] = {_Scope.MODULE: set(), _Scope.CLASS: set()}
+    listed: dict[BodyKind, set[str]] = {BodyKind.MODULE: set(), BodyKind.CLASS: set()}
 
     for variant in (base, *(_resolved(_laid_over(base, override)) for override in table.overrides)):
         class_orders = (
@@ -396,8 +382,8 @@ def _listed_names(table: SettingsTable) -> dict[_Scope, set[str]]:
             *(override.group_order for override in variant.class_.overrides),
             *(builtin_order_of(name).order.group_order for name in variant.class_.builtin),
         )
-        listed[_Scope.MODULE].update(_names_in(variant.module.group_order or ()))
-        listed[_Scope.CLASS].update(name for order in class_orders for name in _names_in(order))
+        listed[BodyKind.MODULE].update(_names_in(variant.module.group_order or ()))
+        listed[BodyKind.CLASS].update(name for order in class_orders for name in _names_in(order))
 
     return listed
 
@@ -428,7 +414,7 @@ def _class_order_of(
         order=_order_of(
             f"{key}.group-order",
             class_order.group_order,
-            _Scope.CLASS,
+            BodyKind.CLASS,
             groups,
             sort,
         ),
@@ -461,10 +447,10 @@ def _written_out(
     return tuple(written)
 
 
-def _group_mistake(name: str, group: GroupTable, *, scope: _Scope) -> str | None:
-    """What is wrong with a group of the user of a scope, if anything."""
+def _group_mistake(name: str, group: GroupTable, *, body_kind: BodyKind) -> str | None:
+    """What is wrong with a group of the user of a module or of a class, if anything."""
     built_in = {builtin_group.name for builtin_group in (*MODULE_GROUPS, *CLASS_GROUPS)}
-    of_scope = {builtin_group.name for builtin_group in scope.builtin}
+    of_body = {builtin_group.name for builtin_group in builtin_groups(body_kind)}
 
     if (
         name in built_in
@@ -475,9 +461,9 @@ def _group_mistake(name: str, group: GroupTable, *, scope: _Scope) -> str | None
     if group == GroupTable(sort=group.sort):
         return "a group needs a filter: kind, name, visibility, decorator, base, annotation, value or async"
 
-    unknown = next((kind for kind in group.kind if kind not in of_scope), None)
+    unknown = next((kind for kind in group.kind if kind not in of_body), None)
     if unknown is not None:
-        return f"no built-in group `{unknown}` of a {scope} to filter by"
+        return f"no built-in group `{unknown}` of a {body_kind} to filter by"
 
     if group.sort not in {None, Sort.SOURCE} and _FIELD in group.kind:
         return "fields keep their order: a group of them sorts by the source"

@@ -5,7 +5,6 @@ from __future__ import annotations
 import bisect
 import collections
 import dataclasses
-import enum
 import graphlib
 import heapq
 from typing import TYPE_CHECKING
@@ -27,7 +26,7 @@ from ordnung._internal.domain.rules import (
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
-    from ordnung._internal.domain.body import Body, Owner
+    from ordnung._internal.domain.body import Body, BodyKind, Owner
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.member import Member
     from ordnung._internal.domain.order import ClassOrders, Order, Rank
@@ -42,18 +41,11 @@ _CALLS_AT_IMPORT = Calls() & ~InGroup(LOGGER)
 _GIVEN_MODULE_NAME = PassesModuleName() & ~InGroup(LOGGER, APP)
 
 
-class Scope(enum.Enum):
-    """Where a member lives."""
-
-    MODULE = enum.auto()
-    CLASS = enum.auto()
-
-
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class Move:
     """A member out of order: where it is, and the member it must come right after, if any."""
 
-    scope: Scope
+    body_kind: BodyKind
     name: str
     group: str
     line: int
@@ -204,7 +196,7 @@ def _plan_of(body: Body, order: Order, rules: Sequence[Rule], *, order_name: str
 
     return Plan(
         order=tuple(ordered),
-        moves=tuple(_moves(body, ranks, ordered, scope=Scope.MODULE if body.owner is None else Scope.CLASS)),
+        moves=tuple(_moves(body, ranks, ordered)),
         placements=tuple(_placements(body, ranks, constraints, order_name=order_name)),
     )
 
@@ -213,8 +205,6 @@ def _moves(  # noqa: WPS231 - a move is read off the members around it
     body: Body,
     ranks: Sequence[_Ranked | None],
     ordered: Sequence[int],
-    *,
-    scope: Scope,
 ) -> list[Move]:
     """The members outside the longest run that kept its order, each against the member it now follows."""
     kept = longest_increasing(ordered)
@@ -227,7 +217,7 @@ def _moves(  # noqa: WPS231 - a move is read off the members around it
         previous = ranks[ordered[position - 1]] if position else None
         moves.append(
             Move(
-                scope=scope,
+                body_kind=body.kind,
                 name=ranked.member.name,
                 group=ranked.rank.group,
                 line=body.parts[index].line,
