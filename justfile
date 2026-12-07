@@ -14,9 +14,10 @@ help:
 install *args:
     uv sync --all-groups "$@"
 
-[doc('Format the code')]
+[doc('Order the members and format the code')]
 [group('dev')]
 fmt:
+    uv run ordnung format --quiet
     uv run ruff format
     uv run ruff check --fix
     uv run tombi format

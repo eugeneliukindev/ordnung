@@ -6,6 +6,7 @@ import bisect
 import heapq
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from enum import Enum
 from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,7 @@ from ordnung._internal.domain.rules import (
     NeverMovesUp,
     Reason,
     barriers,
+    binders_below_readers,
     head_first,
     needed_at_import,
 )
@@ -41,6 +43,13 @@ _CALLS_AT_IMPORT = Calls() & ~InGroup(LOGGER)
 _GIVEN_MODULE_NAME = PassesModuleName() & ~InGroup(LOGGER, APP)
 
 
+class Barrier(Enum):
+    """A part that stays where it is and is no member, by what a report calls it; never equal to a name of a group."""
+
+    CODE = "barrier"
+    SECTION = "section"
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Move:
     """A member out of order: where it is, and the member it must come right after, if any."""
@@ -61,8 +70,7 @@ class Hold:
 
     # the name of the member it stays after; empty for a barrier
     after: str
-    # `barrier` or `section` for a unit that stays or a comment that heads a section
-    after_group: str
+    after_group: str | Barrier
     # of what it stays after; of the member below it for a section
     line: int
     reason: Reason
@@ -79,8 +87,7 @@ class Placement:
     line: int
     # empty for a barrier
     name: str
-    # `barrier` for a unit that stays where it is
-    group: str
+    group: str | Barrier
     hold: Hold | None
 
 
@@ -111,6 +118,7 @@ class Planner:
         safety: tuple[Rule, ...] = (
             head_first,
             needed_at_import,
+            binders_below_readers,
             barriers,
             KeepsOrderAmong(_IMPORTS, Reason.IMPORT_ORDER),
             KeepsOrderAmong(self.registers, Reason.REGISTRATION_ORDER),
@@ -262,7 +270,7 @@ def _placements(
 
         if ranked is None:
             placements.append(
-                Placement(owner=body.owner, order=order_name, line=part.line, name="", group="barrier", hold=None)
+                Placement(owner=body.owner, order=order_name, line=part.line, name="", group=Barrier.CODE, hold=None)
             )
             continue
 
@@ -301,8 +309,8 @@ def _hold(body: Body, constraint: Constraint, ranked: _Ranked, ranks: Sequence[_
             after=before.member.name, after_group=before.rank.group, line=held_by.line, reason=constraint.reason
         )
 
-    group = "section" if held_by.is_section else "barrier"
-    return Hold(after="", after_group=group, line=held_by.line, reason=constraint.reason)
+    barrier = Barrier.SECTION if held_by.is_section else Barrier.CODE
+    return Hold(after="", after_group=barrier, line=held_by.line, reason=constraint.reason)
 
 
 def _earliest(ranks: Sequence[_Ranked | None], constraints: Sequence[Constraint]) -> list[int]:

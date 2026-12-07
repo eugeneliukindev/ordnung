@@ -83,6 +83,34 @@ def needs(
     return {(needed, reader) for reader in eager for needed in _closure(eager[reader], lazy) if needed < reader}
 
 
+def shadows(
+    parts: Sequence[CodePart | CodeSection],
+    scope: Scope,
+    scopes: Scopes,
+    *,
+    eager_annotations: bool,
+    registers: Callable[[ast.FunctionDef | ast.AsyncFunctionDef], bool],
+) -> set[tuple[int, int]]:
+    """The pairs of indices of `parts`, each a part and a later one that binds a name the first reads at import.
+
+    The first reads the name as a scope around the body, or the built-ins, know it: moved below the binding, it would
+    read the binding instead, as `@property` below a method named `property`. Reads at import count as for `needs`.
+    """
+    by_line = PartsByLine(parts)
+    found: set[tuple[int, int]] = set()
+    for access, bindings in scopes.shadowed_in(scope):
+        reader = by_line.holding(access.line)
+        at_import = _runs_at_import(access, scope) and (
+            access.annotation_of is None
+            or _counts_at_import(access, eager_annotations=eager_annotations, registers=registers)
+        )
+        if reader is None or not at_import:
+            continue
+        binders = {by_line.holding(binding.line) for binding in bindings}
+        found |= {(reader, binder) for binder in binders if binder is not None and binder > reader}
+    return found
+
+
 def reads(
     parts: Sequence[CodePart | CodeSection],
     scope: Scope,

@@ -51,6 +51,8 @@ class Body:
     needs: frozenset[tuple[int, int]]
     # indices of `parts`: a part, and another that reads what it defines, at import or later
     reads: frozenset[tuple[int, int]] = frozenset()
+    # indices of `parts`: a part that reads a name at import as the scopes around know it, and a later one that binds it
+    shadows: frozenset[tuple[int, int]] = frozenset()
 
     @property
     def kind(self) -> BodyKind:

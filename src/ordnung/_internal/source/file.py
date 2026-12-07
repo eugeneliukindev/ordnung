@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, Self, override
 
 from ordnung._internal.domain.body import Body, Owner, Part
 from ordnung._internal.source.code_parts import CodePart, Line, Stretch, cut, join
-from ordnung._internal.source.comments import parse_pragma, skips_file
+from ordnung._internal.source.comments import skips_file
 from ordnung._internal.source.lines import SourceLines, StatementLines, first_line
 from ordnung._internal.source.members import MemberReader, bound_names
-from ordnung._internal.source.names import needs, reads
+from ordnung._internal.source.names import needs, reads, shadows
 from ordnung._internal.source.scopes import Scopes
 
 if TYPE_CHECKING:
@@ -186,9 +186,6 @@ class _Reader:
         if header_end >= node.body[0].lineno:
             # a class on one line
             return None
-        comment = self._lines.comment(header_end)
-        if comment is not None and parse_pragma(comment) == "skip":
-            return None
 
         scope = self._scopes.of_class[node]
         around = scope.parent
@@ -218,6 +215,15 @@ class _Reader:
                 )
             ),
             reads=frozenset(reads(code_parts, scope, self._scopes, receivers=_receivers(owner))),
+            shadows=frozenset(
+                shadows(
+                    code_parts,
+                    scope,
+                    self._scopes,
+                    eager_annotations=self._eager_annotations,
+                    registers=lambda function: self._registers(reader.read((function,))),
+                )
+            ),
         )
         top = stretches[0].first - len(stretches[0].leading)
         return _ReadBody(body=body, code_parts=code_parts, first=top, last=stretches[-1].last)

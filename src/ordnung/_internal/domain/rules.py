@@ -27,6 +27,7 @@ class Reason(Enum):
 
     HEAD = "the docstring and `from __future__` come first"
     NEEDED_AT_IMPORT = "it is needed at import"
+    SHADOWS = "it binds a name read above it, which would then mean it"
     BARRIER = "nothing passes a barrier"
 
     FIELD_ORDER = "fields keep their order"
@@ -105,6 +106,11 @@ def head_first(body: Body) -> Iterator[Constraint]:
 def needed_at_import(body: Body) -> Iterator[Constraint]:
     """A unit that defines a name before a unit that needs it at import."""
     return (Constraint(before, after, Reason.NEEDED_AT_IMPORT) for before, after in sorted(body.needs))
+
+
+def binders_below_readers(body: Body) -> Iterator[Constraint]:
+    """A unit that binds a name after a unit that reads the name at import as the scopes around know it."""
+    return (Constraint(reader, binder, Reason.SHADOWS) for reader, binder in sorted(body.shadows))
 
 
 def barriers(body: Body) -> Iterator[Constraint]:
