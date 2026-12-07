@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 def reorder(source: bytes, settings: Settings) -> Reordered:
     """Put the members of a module and of each of its classes in the order of the settings.
 
-    Raises `SourceError` for a source libcst cannot read, and `UnexpectedChangeError` when a bug of ordnung changed more
+    Raises `SourceError` for a source `ast` cannot read, and `UnexpectedChangeError` when a bug of ordnung changed more
     than the order of the members.
     """
     registers = DecoratedOutside(*settings.safe_decorators)

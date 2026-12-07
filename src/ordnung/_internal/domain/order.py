@@ -16,6 +16,30 @@ if TYPE_CHECKING:
     from ordnung._internal.domain.member import Member
 
 
+type Place = BuiltinGroup | UserGroup | AnyPrivate | Rest
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class AnyPrivate:
+    """The place of the private members no group of the order takes for their kind of name: `private` or `mangled`.
+
+    `private` takes `_x`, `__x` and `_x_`; `mangled` takes `__x` alone.
+    """
+
+    name: str
+    visibilities: frozenset[Visibility]
+
+    def fits(self, member: Member) -> bool:
+        """Whether a member has a name of these visibilities."""
+        return member.visibility in self.visibilities
+
+
+ANY_PRIVATE = (
+    AnyPrivate(name="private", visibilities=frozenset((Visibility.PRIVATE, Visibility.MANGLED, Visibility.SUNDER))),
+    AnyPrivate(name="mangled", visibilities=frozenset((Visibility.MANGLED,))),
+)
+
+
 class Sort(enum.StrEnum):
     """The order of the members inside one group."""
 
@@ -42,30 +66,6 @@ class Rest:
     """The place of the members of no group an order lists: `*`."""
 
     name: str = "*"
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class AnyPrivate:
-    """The place of the private members no group of the order takes for their kind of name: `private` or `mangled`.
-
-    `private` takes `_x`, `__x` and `_x_`; `mangled` takes `__x` alone.
-    """
-
-    name: str
-    visibilities: frozenset[Visibility]
-
-    def fits(self, member: Member) -> bool:
-        """Whether a member has a name of these visibilities."""
-        return member.visibility in self.visibilities
-
-
-type Place = BuiltinGroup | UserGroup | AnyPrivate | Rest
-
-
-ANY_PRIVATE = (
-    AnyPrivate(name="private", visibilities=frozenset((Visibility.PRIVATE, Visibility.MANGLED, Visibility.SUNDER))),
-    AnyPrivate(name="mangled", visibilities=frozenset((Visibility.MANGLED,))),
-)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

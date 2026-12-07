@@ -177,7 +177,7 @@ def test_file_that_is_no_python_fails_run_but_not_others(project: Path) -> None:
     result = _run("check")
 
     assert result.exit_code == 2
-    assert "broken.py:1:1: error:" in result.stderr
+    assert "broken.py:1:12: error: invalid syntax" in result.stderr
     assert "ORD001" in result.stdout
 
 
@@ -424,7 +424,7 @@ def test_groups_of_file_that_is_no_python_fails(project: Path) -> None:
 
     result = _run("groups", "broken.py")
 
-    assert (result.exit_code, "broken.py:1:1: error:" in result.stderr) == (2, True)
+    assert (result.exit_code, "broken.py:1:12: error: invalid syntax" in result.stderr) == (2, True)
 
 
 def _run(*arguments: str, stdin: str | None = None) -> Result:

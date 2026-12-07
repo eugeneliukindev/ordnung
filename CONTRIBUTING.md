@@ -27,7 +27,7 @@ flowchart TB
 | Package | What it knows |
 | --- | --- |
 | `domain` | the rules of ordering, in plain Python: members, groups, orders, the safety rules, the planner |
-| `source` | libcst: reads a module into bodies of parts, writes them back in their arrangement |
+| `source` | `ast` and `tokenize`: reads a module into bodies of parts, writes their lines back in their arrangement |
 | `core` | one file in, the same file in order out: read, plan, write |
 | `config` | the tables of the config, the presets, and the settings they make for the core |
 | `outside` | the file system: which files to read, the formatters, the cache |

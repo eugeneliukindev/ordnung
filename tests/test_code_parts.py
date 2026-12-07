@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import textwrap
+from typing import TYPE_CHECKING
 
-import libcst
 import pytest
 
-from ordnung._internal.source.code_parts import CodePart, CodeSection, SectionComments, cut, join
+from ordnung._internal.source.code_parts import SectionComments
+from ordnung._internal.source.file import SourceFile
+from ordnung._internal.source.names import TargetVersion
+
+if TYPE_CHECKING:
+    from ordnung._internal.domain.body import Body
 
 CASES = [
     pytest.param(
@@ -14,7 +19,7 @@ CASES = [
         a = 1
         b = 2
         """,
-        ["code_part:1", "code_part:1"],
+        ["member", "member"],
         id="comment-above-moves-with-member",
     ),
     pytest.param(
@@ -23,7 +28,7 @@ CASES = [
 
         import os
         ''',
-        ["code_part:1", "code_part:1"],
+        ["member", "member"],
         id="docstring-of-module",
     ),
     pytest.param(
@@ -36,7 +41,7 @@ CASES = [
         def f(x: str) -> str: ...
         def f(x): return x
         """,
-        ["code_part:1", "code_part:3"],
+        ["member", "member"],
         id="overloads-with-implementation",
     ),
     pytest.param(
@@ -51,7 +56,7 @@ CASES = [
             @x.deleter
             def x(self): pass
         """,
-        ["code_part:3"],
+        ["member"],
         id="property-with-setter-and-deleter",
     ),
     pytest.param(
@@ -62,7 +67,7 @@ CASES = [
         type Z = int
         """What Z is."""
         ''',
-        ["code_part:2", "code_part:1", "code_part:2"],
+        ["member", "member", "member"],
         id="docstring-of-attribute",
     ),
     pytest.param(
@@ -71,7 +76,7 @@ CASES = [
 
         """A string apart from x."""
         ''',
-        ["code_part:1", "is_barrier:1"],
+        ["member", "barrier"],
         id="string-apart-is-is_barrier",
     ),
     pytest.param(
@@ -87,15 +92,15 @@ CASES = [
         b = 2
         """,
         [
-            "code_part:1",
-            "is_barrier:1",
-            "is_barrier:1",
-            "is_barrier:1",
-            "is_barrier:1",
-            "is_barrier:1",
-            "code_part:1",
-            "is_barrier:1",
-            "code_part:1",
+            "member",
+            "barrier",
+            "barrier",
+            "barrier",
+            "barrier",
+            "barrier",
+            "member",
+            "barrier",
+            "member",
         ],
         id="code-that-runs-is-is_barrier",
     ),
@@ -103,7 +108,7 @@ CASES = [
         """
         a = 1; b = 2
         """,
-        ["is_barrier:1"],
+        ["barrier"],
         id="semicolons-are-is_barrier",
     ),
     pytest.param(
@@ -112,7 +117,7 @@ CASES = [
         def f(): ...
         x = 2
         """,
-        ["is_barrier:1", "code_part:1", "is_barrier:1"],
+        ["barrier", "member", "barrier"],
         id="name-defined-twice-is-is_barrier",
     ),
     pytest.param(
@@ -125,7 +130,7 @@ CASES = [
         d = 4
         e = 5
         """,
-        ["code_part:1", "is_barrier:1", "is_barrier:1", "is_barrier:1", "code_part:1"],
+        ["member", "barrier", "barrier", "barrier", "member"],
         id="pragmas-off-and-on",
     ),
     pytest.param(
@@ -137,7 +142,7 @@ CASES = [
         # the comment of b
         b = 2
         """,
-        ["code_part:1", "section", "code_part:1"],
+        ["member", "section", "member"],
         id="section-comment",
     ),
     pytest.param(
@@ -154,7 +159,7 @@ CASES = [
         if DEBUG:
             setup()
         """,
-        ["code_part:1", "code_part:1", "code_part:1", "code_part:1", "is_barrier:1"],
+        ["member", "member", "member", "member", "barrier"],
         id="blocks-of-imports-move-other-blocks-is_barrier",
     ),
     pytest.param(
@@ -172,7 +177,7 @@ CASES = [
             for flag in FLAGS:
                 import flag
         """,
-        ["code_part:1", "code_part:1", "code_part:1", "is_barrier:1"],
+        ["member", "member", "member", "barrier"],
         id="elif-and-one-line-blocks-of-imports",
     ),
     pytest.param(
@@ -183,29 +188,17 @@ CASES = [
         def f(): ...
         type X = str
         """,
-        ["is_barrier:1", "is_barrier:1", "is_barrier:1", "is_barrier:1"],
+        ["barrier", "barrier", "barrier", "barrier"],
         id="aliases-and-functions-defined-twice",
     ),
 ]
 
 
 @pytest.mark.parametrize(("source", "shape"), CASES)
-def test_cut_tells_units_from_barriers(source: str, shape: list[str]) -> None:
-    body = _body(source)
+def test_body_is_cut_into_members_and_barriers(source: str, shape: list[str]) -> None:
+    body = _body(source, SectionComments.BARRIER)
 
-    parts = cut(body, SectionComments.BARRIER)
-
-    assert _shape(parts) == shape
-
-
-@pytest.mark.parametrize(("source", "shape"), CASES)
-def test_join_gives_the_source_back(source: str, shape: list[str]) -> None:
-    module = libcst.parse_module(textwrap.dedent(source).lstrip())
-    parts = cut(module.body, SectionComments.BARRIER)
-
-    joined = module.with_changes(body=join(parts, range(len(parts))))
-
-    assert joined.code == module.code, shape
+    assert _shape(body) == shape
 
 
 def test_attached_section_comment_moves_with_member() -> None:
@@ -216,27 +209,28 @@ def test_attached_section_comment_moves_with_member() -> None:
         # --- helpers ---
 
         b = 2
-        """
+        """,
+        SectionComments.ATTACH,
     )
 
-    parts = cut(body, SectionComments.ATTACH)
-
-    assert _shape(parts) == ["code_part:1", "code_part:1"]
+    assert _shape(body) == ["member", "member"]
 
 
-def _body(source: str) -> list[libcst.BaseStatement]:
-    module = libcst.parse_module(textwrap.dedent(source).lstrip())
-    match module.body:
-        case [libcst.ClassDef(body=libcst.IndentedBlock(body=body))]:
-            return list(body)
-        case body:
-            return list(body)
+def _body(source: str, section_comments: SectionComments) -> Body:
+    """The body of the one class of a source, or of the module when it holds no class alone."""
+    read = SourceFile.read(
+        textwrap.dedent(source).lstrip().encode(),
+        section_comments=section_comments,
+        target_version=TargetVersion.PY312,
+        registers=lambda _: False,
+    )
+    classes = [body for body in read.bodies if body.owner is not None]
+    return (
+        classes[0]
+        if len(read.bodies) == len(classes) + 1 and len(classes) == 1 and len(read.bodies[-1].parts) == 1
+        else read.bodies[-1]
+    )
 
 
-def _shape(parts: list[CodePart | CodeSection]) -> list[str]:
-    return [
-        "section"
-        if isinstance(part, CodeSection)
-        else f"{'is_barrier' if part.is_barrier else 'code_part'}:{len(part.statements)}"
-        for part in parts
-    ]
+def _shape(body: Body) -> list[str]:
+    return ["section" if part.is_section else "barrier" if part.member is None else "member" for part in body.parts]

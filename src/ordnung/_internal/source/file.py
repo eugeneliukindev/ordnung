@@ -2,32 +2,33 @@
 
 from __future__ import annotations
 
+import ast
+import codecs
 import dataclasses
+import functools
 import re
-from typing import TYPE_CHECKING, ClassVar, override
-
-import libcst.metadata
+from typing import TYPE_CHECKING, override
 
 from ordnung._internal.domain.body import Body, Owner, Part
 from ordnung._internal.source import names
-from ordnung._internal.source.code_parts import CodePart, cut, join
+from ordnung._internal.source.code_parts import CodePart, Line, Stretch, cut, join
+from ordnung._internal.source.lines import SourceLines, StatementLines, first_line
 from ordnung._internal.source.members import MemberReader, bound_names
-from ordnung._internal.source.places import Places
+from ordnung._internal.source.scopes import Scopes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
-
-    from libcst.metadata.base_provider import ProviderT
+    from collections.abc import Callable, Iterator, Sequence
 
     from ordnung._internal.domain.member import Member
     from ordnung._internal.source.code_parts import CodeSection, SectionComments
+    from ordnung._internal.source.scopes import Scope
 
 _PRAGMA_SKIP = re.compile(r"#\s*ordnung:\s*skip\s*$")
 _PRAGMA_SKIP_FILE = re.compile(rb"^\s*#\s*ordnung:\s*skip-file\s*$", re.MULTILINE)
 
 
 class SourceError(Exception):
-    """The source is no Python that libcst can read."""
+    """The source is no Python that `ast` can read."""
 
     def __init__(self, line: int, column: int, reason: str) -> None:
         """Take where the source fails to parse, the line from 1 and the column from 0, and why."""
@@ -49,19 +50,15 @@ class UnexpectedChangeError(Exception):
 class SourceFile:
     """A module read: its bodies, each a class inside a body before the body itself."""
 
-    __slots__ = ("_module", "_read", "_source", "bodies")
+    __slots__ = ("_bom", "_lines", "_read", "_source", "bodies")
 
-    def __init__(
-        self,
-        source: bytes,
-        module: libcst.Module | None,
-        bodies: Sequence[_ReadBody],
-    ) -> None:
+    def __init__(self, source: bytes, lines: SourceLines | None, read: Sequence[_ReadBody], bom: bytes = b"") -> None:
         self._source = source
-        self._module = module
-        self._read = tuple(bodies)
+        self._lines = lines
+        self._read = tuple(read)
+        self._bom = bom  # the mark of UTF-8 that starts the file, kept at its start
 
-        self.bodies = tuple(read.body for read in bodies)
+        self.bodies = tuple(body.body for body in read)
 
     @classmethod
     def read(
@@ -75,241 +72,238 @@ class SourceFile:
         """Read the bodies of a module; none of a file under `# ordnung: skip-file` or of a class under `# ordnung: skip`.
 
         `registers` tells a function whose decorator may read its signature as it registers it.
-        Raises `SourceError` for a source libcst cannot read.
+        Raises `SourceError` for a source `ast` cannot read.
         """
         if _PRAGMA_SKIP_FILE.search(source):
             return cls(source, None, ())
 
-        try:
-            parsed = libcst.parse_module(source)
-        except libcst.ParserSyntaxError as error:
-            raise SourceError(line=error.raw_line, column=error.raw_column, reason=error.message) from error
-
-        wrapper = libcst.metadata.MetadataWrapper(parsed)
-        reader = _Reader(section_comments=section_comments, target_version=target_version, registers=registers)
-        wrapper.visit(reader)
-        return cls(source, wrapper.module, reader.bodies)
+        bom = codecs.BOM_UTF8 if source.startswith(codecs.BOM_UTF8) else b""
+        module, lines = _parsed(source.removeprefix(bom))
+        reader = _Reader(
+            lines,
+            Scopes(module),
+            section_comments=section_comments,
+            eager_annotations=not target_version.lazy_annotations and not _has_lazy_annotations(module),
+            registers=registers,
+        )
+        return cls(source, lines, reader.read(module), bom)
 
     def write(self, arrangements: Sequence[Sequence[int]]) -> bytes:
-        """The source with the parts of each body in its order: indices of its `parts`, one order for each of `bodies`.
+        """The source with the parts of each body in its arrangement: indices of its `parts`, one for each of `bodies`.
 
         Raises `UnexpectedChangeError` when the module written holds more than its parts moved: a bug of ordnung.
         """
-        if self._module is None or all(list(arrangement) == sorted(arrangement) for arrangement in arrangements):
+        if self._lines is None or all(list(arrangement) == sorted(arrangement) for arrangement in arrangements):
             return self._source
 
-        written = self._module.visit(_Writer(self._read, arrangements))
-        if _code_lines(written.bytes) != _code_lines(self._source):  # pragma: no cover  # a bug
-            raise UnexpectedChangeError
+        writer = _Writer(self._lines, self._read, arrangements)
+        written = self._bom + b"".join(writer.lines_of(1, len(self._lines)))
+        if not self._source.endswith((b"\n", b"\r")) and written.endswith(self._lines.newline):
+            written = written.removesuffix(self._lines.newline)
 
-        libcst.parse_module(written.bytes)
-        return written.bytes
+        if _code_lines(written.removeprefix(self._bom)) != _code_lines(
+            self._source.removeprefix(self._bom)
+        ):  # pragma: no cover  # a bug
+            raise UnexpectedChangeError
+        ast.parse(written)
+        return written
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _ReadBody:
-    """A body read, with its node as parsed and the parts it was cut into, which writing it needs."""
+    """A body read, with the parts it was cut into and the lines they take, which writing it needs."""
 
     body: Body
-    node: libcst.CSTNode
     code_parts: list[CodePart | CodeSection]
+    first: int  # the first line of its parts, the lines above them included
+    last: int  # the last line of its parts; the comments that end it, after them, stay where they are
 
 
-class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the metadata they read
-    """Reads each body on the way out of it, so a class inside a body comes before the body."""
+class _Reader:
+    """Reads the bodies of a module: each class inside a body before the body, the module last."""
 
-    METADATA_DEPENDENCIES: ClassVar[Collection[ProviderT]] = (  # noqa: WPS115 - the name libcst reads
-        libcst.metadata.ScopeProvider,
-        libcst.metadata.PositionProvider,
-    )
+    __slots__ = ("_eager_annotations", "_lines", "_registers", "_scopes", "_section_comments", "_statement_lines")
 
     def __init__(
         self,
+        lines: SourceLines,
+        scopes: Scopes,
         *,
         section_comments: SectionComments,
-        target_version: names.TargetVersion,
+        eager_annotations: bool,
         registers: Callable[[Member], bool],
     ) -> None:
-        super().__init__()
-
-        self.bodies: list[_ReadBody] = []
-
+        self._lines = lines
+        self._statement_lines = StatementLines(lines)
+        self._scopes = scopes
         self._section_comments = section_comments
+        self._eager_annotations = eager_annotations
         self._registers = registers
-        self._eager_annotations = not target_version.lazy_annotations
 
-        self._classes: list[str] = []  # the names of the classes the visit is in, outermost first
-        self._places = Places(self._range_of)
+    def read(self, module: ast.Module) -> list[_ReadBody]:
+        """The bodies of a module, each class inside a body before the body."""
+        read = list(self._classes_in(module, ()))
+        if module.body:
+            first = first_line(module.body[0])
+            read.append(self._body(module.body, first, None, self._scopes.module))
+        return read
 
-    @override
-    def visit_ImportFrom(self, node: libcst.ImportFrom) -> bool:
-        future = isinstance(node.module, libcst.Name) and node.module.value == "__future__"
-        if future and not isinstance(node.names, libcst.ImportStar):
-            self._eager_annotations = self._eager_annotations and all(
-                alias.evaluated_name != "annotations" for alias in node.names
-            )
+    def _classes_in(self, node: ast.AST, classes: tuple[str, ...]) -> Iterator[_ReadBody]:
+        for child in ast.iter_child_nodes(node):
+            inside = (*classes, child.name) if isinstance(child, ast.ClassDef) else classes
+            yield from self._classes_in(child, inside)
+            if isinstance(child, ast.ClassDef):
+                body = self._class(child, ".".join(inside))
+                if body is not None:
+                    yield body
 
-        return False
+    def _class(self, node: ast.ClassDef, name: str) -> _ReadBody | None:
+        header_end = self._statement_lines.header_end(node)
+        if header_end >= node.body[0].lineno:
+            return None  # a class on one line
+        comment = self._lines.comment(header_end)
+        if comment is not None and _PRAGMA_SKIP.search(comment):
+            return None
 
-    @override
-    def visit_AnnAssign(self, node: libcst.AnnAssign) -> bool:
-        self._places.note_annotation(node.annotation, node)
-        return True
+        scope = self._scopes.of_class[node]
+        around = scope.parent
+        if around is None:  # pragma: no cover  # a class is inside a module at least
+            raise AssertionError(node)
+        owner = Owner(name=name, line=node.lineno, member=self._member_reader(around, frozenset()).read((node,)))
+        return self._body(node.body, header_end + 1, owner, scope)
 
-    @override
-    def visit_FunctionDef(self, node: libcst.FunctionDef) -> bool:
-        signature = node.params
-        star = [signature.star_arg] if isinstance(signature.star_arg, libcst.Param) else []
-        star += [] if signature.star_kwarg is None else [signature.star_kwarg]
-        for parameter in (*signature.posonly_params, *signature.params, *star, *signature.kwonly_params):
-            if parameter.annotation is not None:
-                self._places.note_annotation(parameter.annotation, node)
-        if node.returns is not None:
-            self._places.note_annotation(node.returns, node)
-        return True
-
-    @override
-    def visit_ClassDef(self, node: libcst.ClassDef) -> bool:
-        self._classes.append(node.name.value)
-        return True
-
-    @override
-    def leave_ClassDef(self, original_node: libcst.ClassDef) -> None:
-        name = ".".join(self._classes)
-        self._classes.pop()
-
-        match original_node.body:
-            case libcst.IndentedBlock(header=libcst.TrailingWhitespace(comment=libcst.Comment(value=comment))) if (
-                _PRAGMA_SKIP.search(comment)
-            ):
-                return
-            case libcst.IndentedBlock(body=statements):
-                owner = Owner(
-                    name=name,
-                    line=self._position_of(original_node).line,
-                    member=self._reader(frozenset()).read(original_node),
-                )
-                self._read_body(original_node, statements, owner)
-            case _:
-                return  # a class on one line
-
-    @override
-    def leave_Module(self, original_node: libcst.Module) -> None:
-        if original_node.body:
-            self._read_body(original_node, original_node.body, None)
-
-    def _read_body(
-        self,
-        node: libcst.CSTNode,
-        statements: Sequence[libcst.BaseStatement],
-        owner: Owner | None,
-    ) -> None:
-        code_parts = cut(statements, self._section_comments)
-        reader = self._reader(frozenset(name for statement in statements for name in bound_names(statement)))
-
-        scope = self.get_metadata(libcst.metadata.ScopeProvider, statements[0], None)
-        if scope is None:  # pragma: no cover  # libcst gives each statement the scope it is in
-            raise AssertionError(statements[0])
+    def _body(self, statements: Sequence[ast.stmt], first: int, owner: Owner | None, scope: Scope) -> _ReadBody:
+        stretches = self._stretches(statements, first, with_leading=owner is not None)
+        code_parts = cut(stretches, self._section_comments)
+        reader = self._member_reader(
+            scope, frozenset(name for stretch in stretches for name in bound_names(stretch.written))
+        )
 
         needs = names.needs(
             code_parts,
             scope,
-            places=self._places,
+            self._scopes,
             eager_annotations=self._eager_annotations,
-            registers=lambda function: self._registers(reader.read(function)),
+            registers=lambda function: self._registers(reader.read((function,))),
         )
+        reads = names.reads(code_parts, scope, self._scopes, owners=_owners(owner))
 
-        # shortcut: a method reads a member by `self` or `cls` as written, or by the name of its class
-        class_name = None if owner is None else owner.name.rpartition(".")[2]
-        owners = frozenset[str]() if class_name is None else frozenset(("self", "cls", class_name))
-        reads = names.reads(code_parts, scope, places=self._places, owners=owners)
-
-        parts = tuple(self._part(code_parts, index, reader) for index in range(len(code_parts)))
+        parts = tuple(_part_of(code_parts, index, reader) for index in range(len(code_parts)))
         body = Body(owner=owner, parts=parts, needs=frozenset(needs), reads=frozenset(reads))
-        self.bodies.append(_ReadBody(body=body, node=node, code_parts=code_parts))
+        top = stretches[0].first - len(stretches[0].leading)
+        return _ReadBody(body=body, code_parts=code_parts, first=top, last=stretches[-1].last)
 
-    def _part(self, code_parts: Sequence[CodePart | CodeSection], index: int, reader: MemberReader) -> Part:
-        code_part = code_parts[index]
-        if not isinstance(code_part, CodePart):
-            below = code_parts[index + 1]  # a section heads the part right below it
-            start = self._position_of(below.statements[0]) if isinstance(below, CodePart) else None
-            return Part(member=None, is_section=True, line=start.line if start else 0, column=0)
+    def _stretches(self, statements: Sequence[ast.stmt], first: int, *, with_leading: bool) -> list[Stretch]:
+        """The statements of a body by the lines they take: those of a line together, as `a = 1; b = 2`."""
+        groups: list[list[ast.stmt]] = []
+        for statement in statements:
+            if groups and statement.lineno == groups[-1][-1].end_lineno:
+                groups[-1].append(statement)
+            else:
+                groups.append([statement])
 
-        start = self._position_of(code_part.statements[0])
-        member = None if code_part.is_barrier else reader.read(code_part.statements[0])
-        return Part(member=member, is_section=False, line=start.line, column=start.column)
+        stretches: list[Stretch] = []
+        above = first - 1 if with_leading else first_line(groups[0][0]) - 1  # the module keeps its head
+        for group in groups:
+            written = tuple(group)
+            start = first_line(group[0])
+            last = self._statement_lines.last(group[-1])
+            leading = tuple(
+                Line(self._lines.text(line), None if self._lines.is_blank(line) else self._lines.comment(line))
+                for line in range(above + 1, start)
+            )
+            stretches.append(
+                Stretch(
+                    written=written,
+                    leading=leading,
+                    first=start,
+                    last=last,
+                    naming_comments=self._statement_lines.naming_comments(written),
+                )
+            )
+            above = last
+        return stretches
 
-    def _reader(self, member_names: frozenset[str]) -> MemberReader:
+    def _member_reader(self, scope: Scope, member_names: frozenset[str]) -> MemberReader:
         return MemberReader(
-            qualified_names=self._qualified_names,
+            qualified_names=lambda node, line: self._scopes.qualified_names(node, scope, line=line),
             member_names=member_names,
             assignments_are_fields=False,
         )
 
-    def _qualified_names(self, node: libcst.CSTNode) -> Collection[libcst.metadata.QualifiedName]:
-        # the scope asked for the few nodes read, as `QualifiedNameProvider` would for each node of the module
-        scope = self.get_metadata(libcst.metadata.ScopeProvider, node, None)
-        return set() if scope is None else scope.get_qualified_names_for(node)
 
-    def _position_of(self, node: libcst.CSTNode) -> libcst.metadata.CodePosition:
-        return self._range_of(node).start
+class _Writer:
+    """Writes the lines of a module, each body read in its arrangement, the bodies inside it in theirs."""
 
-    def _range_of(self, node: libcst.CSTNode) -> libcst.metadata.CodeRange:
-        code_range = self.get_metadata(libcst.metadata.PositionProvider, node, None)
-        if code_range is None:  # pragma: no cover  # libcst gives each node its place
-            raise AssertionError(node)
-        return code_range
+    __slots__ = ("_bodies", "_lines")
+
+    def __init__(self, lines: SourceLines, read: Sequence[_ReadBody], arrangements: Sequence[Sequence[int]]) -> None:
+        self._lines = lines
+        self._bodies = sorted(zip(read, arrangements, strict=True), key=lambda pair: pair[0].first)
+
+    def lines_of(self, first: int, last: int, *, writing: _ReadBody | None = None) -> list[bytes]:
+        """The lines from `first` to `last`, each body among them written in its arrangement.
+
+        `writing` is the body these lines are a part of: written already, it is not written again.
+        """
+        written: list[bytes] = []
+        line = first
+        for body, arrangement in self._bodies:
+            if body is writing or body.first < line or body.last > last:
+                continue  # the body written, before the lines asked, inside a body taken already, or past them
+            written += [self._lines.text(number) for number in range(line, body.first)]
+            written += join(body.code_parts, arrangement, functools.partial(self._lines_inside, body))
+            line = body.last + 1
+        written += [self._lines.text(number) for number in range(line, last + 1)]
+        return written
+
+    def _lines_inside(self, body: _ReadBody, stretch: Stretch) -> list[bytes]:
+        return self.lines_of(stretch.first, stretch.last, writing=body)
 
 
-class _Writer(libcst.CSTTransformer):
-    """Puts the parts of each body read in their order, by the node of the body as parsed."""
+def _parsed(text: bytes) -> tuple[ast.Module, SourceLines]:
+    """A source parsed, and its lines; a source with no end of line at its end read as if it had one.
 
-    def __init__(
-        self,
-        bodies: Sequence[_ReadBody],
-        arrangements: Sequence[Sequence[int]],
-    ) -> None:
-        super().__init__()
+    Raises `SourceError` for a source `ast` cannot read.
+    """
+    ended = text if not text or text.endswith((b"\n", b"\r")) else b"".join((text, b"\n"))
+    try:
+        return ast.parse(ended), SourceLines(ended)
+    except SyntaxError as error:
+        column = max((error.offset or 1) - 1, 0)  # from 0, as `offset` counts from 1
+        raise SourceError(line=error.lineno or 1, column=column, reason=error.msg) from error
 
-        # by the node of a body as parsed: the parts it was cut into, and their order
-        self._arrangements = {
-            read.node: (read.code_parts, arrangement) for read, arrangement in zip(bodies, arrangements, strict=True)
-        }
 
-    @override
-    def leave_ClassDef(self, original_node: libcst.ClassDef, updated_node: libcst.ClassDef) -> libcst.ClassDef:
-        block = updated_node.body
-        if original_node not in self._arrangements or not isinstance(block, libcst.IndentedBlock):
-            return updated_node
-        return updated_node.with_changes(body=block.with_changes(body=self._ordered(original_node, block.body)))
+def _part_of(code_parts: Sequence[CodePart | CodeSection], index: int, reader: MemberReader) -> Part:
+    code_part = code_parts[index]
+    if not isinstance(code_part, CodePart):
+        below = code_parts[index + 1]  # a section heads the part right below it
+        line = below.first_statement.lineno if isinstance(below, CodePart) else 0
+        return Part(member=None, is_section=True, line=line, column=0)
 
-    @override
-    def leave_Module(self, original_node: libcst.Module, updated_node: libcst.Module) -> libcst.Module:
-        if original_node not in self._arrangements:  # pragma: no cover  # a module of no body is not written
-            return updated_node
-        return updated_node.with_changes(body=self._ordered(original_node, updated_node.body))
+    statement = code_part.first_statement
+    member = None if code_part.is_barrier else reader.read(code_part.stretches[0].written)
+    return Part(member=member, is_section=False, line=statement.lineno, column=statement.col_offset)
 
-    def _ordered(
-        self,
-        original_node: libcst.CSTNode,
-        statements: Sequence[libcst.BaseStatement],
-    ) -> list[libcst.BaseStatement]:
-        """The statements as changed inside, cut where the statements as parsed were, and put in their order."""
-        code_parts, arrangement = self._arrangements[original_node]
 
-        start = 0
-        updated: list[CodePart | CodeSection] = []
-        for part in code_parts:
-            if isinstance(part, CodePart):
-                size = len(part.statements)
-                updated.append(dataclasses.replace(part, statements=tuple(statements[start : start + size])))
-                start += size
-            else:
-                updated.append(part)
+def _owners(owner: Owner | None) -> frozenset[str]:
+    """What the methods of a class read its members by: `self`, `cls`, or the name of the class; none in a module."""
+    # shortcut: by the names as written, `self` and `cls`; a method with another first parameter reads by that
+    if owner is None:
+        return frozenset()
+    return frozenset(("self", "cls", owner.name.rpartition(".")[2]))
 
-        return join(updated, arrangement)
+
+def _has_lazy_annotations(module: ast.Module) -> bool:
+    """Whether a module imports `annotations` from `__future__`, which makes its annotations lazy."""
+    return any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "__future__"
+        and any(alias.name == "annotations" for alias in node.names)
+        for node in ast.walk(module)
+    )
 
 
 def _code_lines(source: bytes) -> list[bytes]:
     """The lines of a source that are not blank, sorted: what moving its parts leaves as it was."""
-    return sorted(line for line in source.splitlines() if line.strip())
+    return sorted(line.rstrip(b"\r\n") for line in source.splitlines() if line.strip())

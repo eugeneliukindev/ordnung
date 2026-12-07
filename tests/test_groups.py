@@ -1,20 +1,16 @@
 from __future__ import annotations
 
+import ast
 import textwrap
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING
 
-import libcst
 import pytest
-from libcst.metadata import MetadataWrapper, QualifiedName, QualifiedNameProvider
 
 from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS, BuiltinGroup, classify
-from ordnung._internal.source.members import MemberReader
+from ordnung._internal.source.members import MemberReader, bound_names
+from ordnung._internal.source.scopes import Scopes
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
-
-    from libcst.metadata.base_provider import ProviderT
-
     from ordnung._internal.domain.member import Member
 
 
@@ -140,6 +136,10 @@ def test_member_of_module_gets_its_group(source: str, expected: set[str]) -> Non
             id="on-two-branches",
         ),
         pytest.param("x = 1\ny = x + 1", {"class-variable"}, id="plain-assignment"),
+        pytest.param('name: "not ( python"', {"field"}, id="quoted-annotation-of-no-python"),
+        pytest.param(
+            'from typing import ClassVar\nregistry: "ClassVar[dict]" = {}', {"class-variable"}, id="quoted-class-var"
+        ),
         pytest.param("import pytest\n@pytest.fixture\ndef db(self): ...", {"fixture"}, id="fixture"),
         pytest.param("def test_load(self): ...", {"test"}, id="test"),
         pytest.param("from typing import override\n@override\ndef save(self): ...", {"override"}, id="override"),
@@ -174,41 +174,6 @@ def test_assignment_in_enum_is_field(body: str, expected: set[str]) -> None:
     assert _names(groups) == expected
 
 
-class _LastMember(libcst.CSTVisitor):
-    METADATA_DEPENDENCIES: ClassVar[Collection[ProviderT]] = (QualifiedNameProvider,)
-
-    def __init__(self, *, in_class: bool, assignments_are_fields: bool) -> None:
-        super().__init__()
-
-        self.in_class = in_class
-        self.assignments_are_fields = assignments_are_fields
-
-        self.member: Member | None = None
-
-    @override
-    def visit_Module(self, node: libcst.Module) -> None:
-        body: Sequence[libcst.BaseStatement] = node.body
-        if self.in_class:
-            match node.body[-1]:
-                case libcst.ClassDef(body=libcst.IndentedBlock(body=inner)):
-                    body = inner
-                case other:
-                    raise AssertionError(other)
-
-        names = MemberReader(qualified_names=self._names, member_names=frozenset(), assignments_are_fields=False)
-        members = frozenset(names.read(statement).name for statement in body)
-
-        reader = MemberReader(
-            qualified_names=self._names,
-            member_names=members,
-            assignments_are_fields=self.assignments_are_fields,
-        )
-        self.member = reader.read(body[-1])
-
-    def _names(self, node: libcst.CSTNode) -> set[QualifiedName]:
-        return set(self.get_metadata(QualifiedNameProvider, node, set()))
-
-
 def _in_class(body: str) -> str:
     """The lines of a body inside a class `C`, its imports above the class."""
     lines = body.splitlines()
@@ -220,13 +185,21 @@ def _in_class(body: str) -> str:
 
 
 def _last_member(source: str, *, in_class: bool, assignments_are_fields: bool = False) -> Member:
-    wrapper = MetadataWrapper(libcst.parse_module(textwrap.dedent(source)))
-    reader = _LastMember(in_class=in_class, assignments_are_fields=assignments_are_fields)
+    """The member of the last statement of a module, or of the last class of it."""
+    module = ast.parse(textwrap.dedent(source))
+    scopes = Scopes(module)
+    body, scope = module.body, scopes.module
+    if in_class:
+        last = module.body[-1]
+        assert isinstance(last, ast.ClassDef)
+        body, scope = last.body, scopes.of_class[last]
 
-    wrapper.visit(reader)
-
-    assert reader.member is not None
-    return reader.member
+    reader = MemberReader(
+        qualified_names=lambda node, line: scopes.qualified_names(node, scope, line=line),
+        member_names=frozenset(name for statement in body for name in bound_names((statement,))),
+        assignments_are_fields=assignments_are_fields,
+    )
+    return reader.read((body[-1],))
 
 
 def _names(groups: frozenset[BuiltinGroup]) -> set[str]:

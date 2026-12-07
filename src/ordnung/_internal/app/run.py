@@ -103,7 +103,7 @@ class Run:
 
         The formatters are found before any file is reordered: one that is missing raises `FormatterNotFoundError`, and
         no file is reordered. A file the cache knows in order is not read. The others run in parallel, in processes,
-        as libcst holds the GIL; one file runs in place, with no process to start, as an editor asks.
+        as reading Python holds the GIL; one file runs in place, with no process to start, as an editor asks.
         """
         jobs = [self._job(path, source) for path, source in sources]
         formatters = {job.formatter: find_formatter(job.formatter) for job in jobs}
@@ -156,7 +156,7 @@ class _Job:
 
 
 def _pool_for(files: int) -> concurrent.futures.Executor:
-    """Processes for several files, as libcst holds the GIL; a thread for one, with no process to start."""
+    """Processes for several files, as reading Python holds the GIL; a thread for one, with no process to start."""
     return concurrent.futures.ProcessPoolExecutor() if files > 1 else concurrent.futures.ThreadPoolExecutor()
 
 

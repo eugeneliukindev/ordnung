@@ -26,7 +26,7 @@ def test_case_comes_out_as_expected(case: Path) -> None:
 
     result = reorder(source, _settings(case))
 
-    assert result.source.decode() == (case / "expected.py").read_text()
+    assert result.source == (case / "expected.py").read_bytes()
 
 
 @pytest.mark.parametrize("case", CASES)
