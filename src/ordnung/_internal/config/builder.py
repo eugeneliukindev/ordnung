@@ -166,9 +166,9 @@ class _OrderNames:
         if any_private is not None:
             return any_private
         if name.startswith(NAME_SLOT):
-            return UserGroup(name=name, fits=Named(slot), sort=sort) if slot else None
+            return UserGroup(name=name, condition=Named(slot), sort=sort) if slot else None
         if group is not None:
-            return UserGroup(name=name, fits=_filter_of(group, self.builtin), sort=group.sort or sort)
+            return UserGroup(name=name, condition=_filter_of(group, self.builtin), sort=group.sort or sort)
         return self.builtin.get(name)
 
     def _check_below(self, name: str, place: Place, *, nest: BuiltinGroup | None) -> None:

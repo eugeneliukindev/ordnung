@@ -110,7 +110,7 @@ class Planner:
 
         class_order = self.class_orders.order_for(body.owner.member)
 
-        if class_order.assignments_are_fields or ENUM.holds(body.owner.member):
+        if class_order.assignments_are_fields or ENUM.fits(body.owner.member):
             assignments = {Statement.ASSIGNMENT, Statement.ANNOTATION}
             parts = [
                 dataclasses.replace(part, member=dataclasses.replace(member, assignments_are_fields=True))

@@ -29,8 +29,12 @@ class UserGroup:
     """A group of the user: its name, the condition of its members, and how it sorts them."""
 
     name: str
-    fits: Condition
+    condition: Condition
     sort: Sort | None = None  # the sort of the order when not set
+
+    def fits(self, member: Member) -> bool:
+        """Whether a member is of the group."""
+        return self.condition.fits(member)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -48,15 +52,19 @@ class AnyPrivate:
     """
 
     name: str
-    takes: frozenset[Visibility]
+    visibilities: frozenset[Visibility]
+
+    def fits(self, member: Member) -> bool:
+        """Whether a member has a name of these visibilities."""
+        return member.visibility in self.visibilities
 
 
 type Place = BuiltinGroup | UserGroup | AnyPrivate | Rest
 
 
 ANY_PRIVATE = (
-    AnyPrivate(name="private", takes=frozenset((Visibility.PRIVATE, Visibility.MANGLED, Visibility.SUNDER))),
-    AnyPrivate(name="mangled", takes=frozenset((Visibility.MANGLED,))),
+    AnyPrivate(name="private", visibilities=frozenset((Visibility.PRIVATE, Visibility.MANGLED, Visibility.SUNDER))),
+    AnyPrivate(name="mangled", visibilities=frozenset((Visibility.MANGLED,))),
 )
 
 
@@ -105,9 +113,8 @@ class Order:
                 case _:  # `*`, the one place left
                     self._rest = index
 
-        # by the visibility it takes; the narrower place wins, so `mangled` takes `__x` before `private` does
-        widest_first = sorted(any_private, key=lambda pair: len(pair[1].takes), reverse=True)
-        self._any_private = {visibility: pair for pair in widest_first for visibility in pair[1].takes}
+        # the narrower place first, so `mangled` takes `__x` before `private` does
+        self._any_private = sorted(any_private, key=lambda pair: len(pair[1].visibilities))
 
     def rank(self, member: Member) -> Rank:
         """The place of a member.
@@ -116,9 +123,10 @@ class Order:
         groups as deep, on two branches of the tree, a variant for a kind of name wins, as `private-method`, then the one
         earlier in the order. A private member with no variant listed goes to `mangled` or `private`, when listed.
         """
-        for index, user_group in self._user_groups:
-            if user_group.fits.fits(member):
-                return Rank(index=index, group=user_group.name, sort=user_group.sort or self._sort)
+        user_group = next(((at, group) for at, group in self._user_groups if group.fits(member)), None)
+        if user_group is not None:
+            at, group = user_group
+            return Rank(index=at, group=group.name, sort=group.sort or self._sort)
 
         listed = [self._nearest_listed(fitting) for fitting in classify(member, self._builtin)]
         candidates = [nearest for nearest in listed if nearest is not None]
@@ -128,9 +136,10 @@ class Order:
             default=None,
         )
 
-        any_private = self._any_private.get(member.visibility)
+        any_private = next(((at, place) for at, place in self._any_private if place.fits(member)), None)
         if any_private is not None and (best is None or best.variant_of is None):
-            return Rank(index=any_private[0], group=any_private[1].name, sort=self._sort)
+            at, place = any_private
+            return Rank(index=at, group=place.name, sort=self._sort)
 
         if best is None:
             return Rank(index=self._rest, group=Rest().name, sort=self._sort)
