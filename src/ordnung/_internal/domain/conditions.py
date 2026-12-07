@@ -6,8 +6,9 @@ matched against a full name, case and all.
 
 from __future__ import annotations
 
-import abc
 import fnmatch
+import re
+from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, override
 
 if TYPE_CHECKING:
@@ -16,12 +17,12 @@ if TYPE_CHECKING:
     from ordnung._internal.domain.member import Member, Statement, Visibility
 
 
-class Condition(abc.ABC):
+class Condition(ABC):
     """A test of a member."""
 
     __slots__ = ()
 
-    @abc.abstractmethod
+    @abstractmethod
     def fits(self, member: Member) -> bool:
         """Whether the member meets the condition."""
 
@@ -87,14 +88,11 @@ class DecoratedOutside(Condition):
     __slots__ = ("_patterns",)
 
     def __init__(self, *patterns: str) -> None:
-        self._patterns = patterns
+        self._patterns = _compiled(patterns)
 
     @override
     def fits(self, member: Member) -> bool:
-        return any(
-            not any(fnmatch.fnmatchcase(decorator, pattern) for pattern in self._patterns)
-            for decorator in member.decorators
-        )
+        return any(self._patterns.match(decorator) is None for decorator in member.decorators)
 
 
 class PassesModuleName(Condition):
@@ -153,15 +151,13 @@ class _Glob(Condition):
     __slots__ = ("_patterns",)
 
     def __init__(self, *patterns: str) -> None:
-        self._patterns = patterns
+        self._patterns = _compiled(patterns)
 
     @override
     def fits(self, member: Member) -> bool:
-        return any(
-            fnmatch.fnmatchcase(name, pattern) for name in self._matched_names(member) for pattern in self._patterns
-        )
+        return any(self._patterns.match(name) is not None for name in self._matched_names(member))
 
-    @abc.abstractmethod
+    @abstractmethod
     def _matched_names(self, member: Member) -> Iterable[str]:
         """The names of the member the patterns are matched against; an empty name matches none."""
 
@@ -259,3 +255,8 @@ class _Not(Condition):
     @override
     def fits(self, member: Member) -> bool:
         return not self._condition.fits(member)
+
+
+def _compiled(patterns: tuple[str, ...]) -> re.Pattern[str]:
+    """The globs as one expression, matched case and all, as `fnmatch.fnmatchcase` matches one; none matches nothing."""
+    return re.compile("|".join(map(fnmatch.translate, patterns)) if patterns else "(?!)")

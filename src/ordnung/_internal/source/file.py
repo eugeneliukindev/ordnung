@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import ast
 import codecs
-import dataclasses
-import functools
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Self, override
 
 from ordnung._internal.domain.body import Body, Owner, Part
@@ -44,6 +45,25 @@ class UnexpectedChangeError(Exception):
     """The module written holds more than its parts moved: a bug of ordnung, the file must not be written."""
 
 
+class TargetVersion(StrEnum):
+    """The oldest Python the code runs on."""
+
+    PY312 = "py312"
+    PY313 = "py313"
+    PY314 = "py314"
+    PY315 = "py315"
+
+    @property
+    def minor(self) -> int:
+        """The minor version: 12 of `py312`."""
+        return int(self.value.removeprefix("py3"))
+
+    @property
+    def lazy_annotations(self) -> bool:
+        """Whether Python evaluates annotations only when they are read: from 3.14 on, by PEP 649."""
+        return self.minor >= TargetVersion.PY314.minor
+
+
 class SourceFile:
     """A module read: its bodies, each a class inside a body before the body itself."""
 
@@ -63,7 +83,7 @@ class SourceFile:
         source: bytes,
         *,
         section_comments: SectionComments,
-        target_version: names.TargetVersion,
+        target_version: TargetVersion,
         registers: Callable[[Member], bool],
     ) -> Self:
         """Read the bodies of a module; none of a file under `# ordnung: skip-file` or of a class under `# ordnung: skip`.
@@ -106,7 +126,7 @@ class SourceFile:
         return written
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _ReadBody:
     """A body read, with the parts it was cut into and the lines they take, which writing it needs."""
 
@@ -146,7 +166,8 @@ class _Reader:
         return read
 
     def _classes_in(self, node: ast.AST, classes: tuple[str, ...]) -> Iterator[_ReadBody]:
-        for child in ast.iter_child_nodes(node):
+        statements = (child for child in ast.iter_child_nodes(node) if not isinstance(child, ast.expr))
+        for child in statements:  # a class is made by a statement alone: no expression holds one
             inside = (*classes, child.name) if isinstance(child, ast.ClassDef) else classes
             yield from self._classes_in(child, inside)
             if isinstance(child, ast.ClassDef):
@@ -248,7 +269,7 @@ class _Writer:
             if body is writing or body.first < line or body.last > last:
                 continue  # the body written, before the lines asked, inside a body taken already, or past them
             written += [self._lines.text(number) for number in range(line, body.first)]
-            written += join(body.code_parts, arrangement, code_of=functools.partial(self._lines_inside, body))
+            written += join(body.code_parts, arrangement, code_of=partial(self._lines_inside, body))
             line = body.last + 1
         written += [self._lines.text(number) for number in range(line, last + 1)]
         return written
@@ -291,12 +312,15 @@ def _receivers(owner: Owner | None) -> frozenset[str]:
 
 
 def _has_lazy_annotations(module: ast.Module) -> bool:
-    """Whether a module imports `annotations` from `__future__`, which makes its annotations lazy."""
+    """Whether a module imports `annotations` from `__future__`, which makes its annotations lazy.
+
+    Such an import stands at the top of the module, nowhere else.
+    """
     return any(
         isinstance(node, ast.ImportFrom)
         and node.module == "__future__"
         and any(alias.name == "annotations" for alias in node.names)
-        for node in ast.walk(module)
+        for node in module.body
     )
 
 

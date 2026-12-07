@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import ast
 import bisect
-import collections
-import enum
+from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from ordnung._internal.source.code_parts import CodePart
-from ordnung._internal.source.members import bound_names
 from ordnung._internal.source.scopes import ScopeKind
 
 if TYPE_CHECKING:
@@ -17,25 +15,6 @@ if TYPE_CHECKING:
 
     from ordnung._internal.source.code_parts import CodeSection
     from ordnung._internal.source.scopes import Access, Scope, Scopes
-
-
-class TargetVersion(enum.StrEnum):
-    """The oldest Python the code runs on."""
-
-    PY312 = "py312"
-    PY313 = "py313"
-    PY314 = "py314"
-    PY315 = "py315"
-
-    @property
-    def minor(self) -> int:
-        """The minor version: 12 of `py312`."""
-        return int(self.value.removeprefix("py3"))
-
-    @property
-    def lazy_annotations(self) -> bool:
-        """Whether Python evaluates annotations only when they are read: from 3.14 on, by PEP 649."""
-        return self not in {TargetVersion.PY312, TargetVersion.PY313}
 
 
 class PartsByLine:
@@ -52,6 +31,11 @@ class PartsByLine:
             for stretch in part.stretches
         )
         self._firsts = [first for first, _, _ in self._spans]
+
+    @property
+    def bounds(self) -> tuple[int, int]:
+        """The first line of the parts and the last."""
+        return self._firsts[0], max(last for _, last, _ in self._spans)
 
     def holding(self, line: int) -> int | None:
         """The index of the part a line is in; `None` for a line out of the parts of the body."""
@@ -78,8 +62,8 @@ def needs(
     it annotates (`eager_annotations`), when it annotates a field of a class, which a library may read as the class
     is made, or when it annotates a function whose decorator may read it as it registers the function (`registers`).
     """
-    eager: dict[int, set[int]] = collections.defaultdict(set)
-    lazy: dict[int, set[int]] = collections.defaultdict(set)
+    eager: dict[int, set[int]] = defaultdict(set)
+    lazy: dict[int, set[int]] = defaultdict(set)
     for definer, user, access in _reads(parts, scope, scopes):
         if not _runs_at_import(access, scope):
             lazy[user].add(definer)
@@ -114,14 +98,7 @@ def reads(
     if not receivers:
         return found
 
-    stretches = [
-        (stretch, index) for index, part in enumerate(parts) if isinstance(part, CodePart) for stretch in part.stretches
-    ]
-    definers = {name: definer for stretch, definer in stretches for name in bound_names(stretch.written)}
-    for stretch, user in stretches:
-        attributes = _attributes_of(stretch.written, receivers)
-        found |= {(definer, user) for attribute in attributes if (definer := definers.get(attribute, user)) != user}
-    return found
+    return found | _attribute_reads(parts, scopes, receivers=receivers)
 
 
 def _reads(
@@ -201,11 +178,21 @@ def _counts_at_import(
             return eager_annotations
 
 
-def _attributes_of(written: Sequence[ast.stmt], receivers: frozenset[str]) -> list[str]:
-    """The names of the attributes of `receivers` that statements read, as `save` of `self.save`."""
-    return [
-        node.attr
-        for statement in written
-        for node in ast.walk(statement)
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in receivers
-    ]
+def _attribute_reads(
+    parts: Sequence[CodePart | CodeSection],
+    scopes: Scopes,
+    *,
+    receivers: frozenset[str],
+) -> set[tuple[int, int]]:
+    """The pairs of a part and another that reads an attribute of `receivers` it defines, as `self.save`."""
+    definers = {
+        name: index for index, part in enumerate(parts) if isinstance(part, CodePart) for name in part.bound_names
+    }
+    by_line = PartsByLine(parts)
+
+    found: set[tuple[int, int]] = set()
+    for read in scopes.attribute_reads(*by_line.bounds):
+        user, definer = by_line.holding(read.line), definers.get(read.attribute)
+        if read.receiver in receivers and user is not None and definer is not None and definer != user:
+            found.add((definer, user))
+    return found

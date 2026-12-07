@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-import dataclasses
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.member import Member, Statement
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 type Written = tuple[ast.stmt, ...]
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MemberReader:
     """Reads the members of one body."""
 
@@ -48,9 +48,7 @@ class MemberReader:
                 return self._assignment(statement, bound[0] if bound else "", value)
             case [ast.AnnAssign(target=target, annotation=annotation, value=value)]:
                 name = target.id if isinstance(target, ast.Name) else ""
-                return dataclasses.replace(
-                    self._assignment(statement, name, value), annotation=self._annotation(annotation)
-                )
+                return replace(self._assignment(statement, name, value), annotation=self._annotation(annotation))
             case _:
                 return Member(statement=statement, name=_name_of(written))
 

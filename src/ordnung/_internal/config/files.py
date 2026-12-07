@@ -1,34 +1,43 @@
-"""The files of the config: found up the directories of a file, read, and checked where they come in."""
+"""The files of the config: found up the directories of a file, read as TOML, and checked where they come in."""
 
 from __future__ import annotations
 
-import dataclasses
 import re
+import tomllib
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import msgspec
 
 from ordnung._internal.config.builder import SettingsBuilder
-from ordnung._internal.config.documents import (
-    ConfigError,
-    parse_target_version,
-    read_document,
-    read_requires_python,
-    requires_in,
-    table_in,
-)
 from ordnung._internal.config.schema import GroupTable, SettingsTable
+from ordnung._internal.source.file import TargetVersion
 
 if TYPE_CHECKING:
-    from ordnung._internal.config.documents import Document
+    from collections.abc import Mapping
 
+# a document of TOML, as tomllib reads it: what is in it is checked where it is read
+type Document = Mapping[str, object]
 _NAMES = ("ordnung.toml", ".ordnung.toml", "pyproject.toml")  # in one directory, the first found wins
 _PYPROJECT = "pyproject.toml"
+_LOWER_BOUND = re.compile(r"^\s*(>=|>|~=|==)\s*3\.(?P<minor>\d+)")  # of a specifier of `requires-python`
 _ERROR_PLACE = re.compile(r"^(?P<reason>.*) - at `\$\.?(?P<key>[^`]*)`$", re.DOTALL)
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class ConfigError(Exception):
+    """A config ordnung cannot take: the file, the key and why."""
+
+    def __init__(self, *, path: Path, key: str, reason: str) -> None:
+        """Take the file of the config, the key in it, dotted from the top of the file, and the reason."""
+        super().__init__(f"{path}: {key}: {reason}" if key else f"{path}: {reason}")
+
+        self.path = path
+        self.key = key
+        self.reason = reason
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ConfigFile:
     """A file of the config: its settings, and where they come from."""
 
@@ -84,7 +93,7 @@ class ConfigFiles:
             return ConfigFile(builder=SettingsBuilder(SettingsTable()), root=Path.cwd(), source=None)
 
         above = self._load_config_in(directory.parent)
-        requires = read_requires_python(directory / _PYPROJECT) if above.source is None else None
+        requires = _read_requires_python(directory / _PYPROJECT) if above.source is None else None
         return above if requires is None else _with_target_of(above, requires)
 
 
@@ -100,6 +109,56 @@ def read_config_file(path: Path) -> ConfigFile:
     return ConfigFile(builder=builder, root=path.absolute().parent, source=path)
 
 
+def _read_document(path: Path) -> Document:
+    """The document of a file of TOML.
+
+    Raises `ConfigError` when it is no TOML.
+    """
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(path=path, key="", reason=str(error)) from error
+
+
+def _read_requires_python(pyproject: Path) -> str | None:
+    """The `requires-python` of a `pyproject.toml`, if the file is there and sets it."""
+    if not pyproject.is_file():
+        return None
+
+    return _requires_in(_read_document(pyproject), pyproject)
+
+
+def _requires_in(document: Document, pyproject: Path) -> str | None:
+    """The `requires-python` of the document of a `pyproject.toml`, if it sets it.
+
+    Raises `ConfigError` when it is no string.
+    """
+    requires = _table_in(document, "project").get("requires-python")
+
+    if requires is not None and not isinstance(requires, str):
+        raise ConfigError(path=pyproject, key="project.requires-python", reason="a string is expected")
+    return requires
+
+
+def _table_in(document: Document, key: str) -> Document:
+    """The table at a key of a document; an empty one when the key is not there or holds no table."""
+    table = document.get(key)
+    return cast("Document", table) if isinstance(table, dict) else {}
+
+
+def _parse_target_version(requires: str) -> TargetVersion:
+    """The oldest Python `requires-python` allows, as the nearest target version not above it.
+
+    The highest bound from below of its specifiers wins; below 3.12, or with no bound from below, it is 3.12: there
+    annotations are evaluated at once, which keeps the most in place.
+    """
+    bounds = (_LOWER_BOUND.match(specifier) for specifier in requires.split(","))
+    lowest = max((int(bound["minor"]) for bound in bounds if bound is not None), default=0)
+
+    versions = list(TargetVersion)
+    return next((version for version in reversed(versions) if version.minor <= lowest), versions[0])
+
+
 def _read_in(directory: Path) -> ConfigFile | None:
     for name in _NAMES:
         path = directory / name
@@ -112,8 +171,8 @@ def _read_in(directory: Path) -> ConfigFile | None:
 
 def _read(path: Path) -> SettingsBuilder | None:
     """The settings of a file of the config; `None` for a `pyproject.toml` with no `[tool.ordnung]`."""
-    document = read_document(path)
-    written: object = table_in(document, "tool").get("ordnung") if path.name == _PYPROJECT else document
+    document = _read_document(path)
+    written: object = _table_in(document, "tool").get("ordnung") if path.name == _PYPROJECT else document
     if written is None:
         return None
 
@@ -131,17 +190,17 @@ def _read(path: Path) -> SettingsBuilder | None:
     if "target-version" in cast("Document", written):  # msgspec took it: a table
         return builder
     requires = (
-        requires_in(document, path) if path.name == _PYPROJECT else read_requires_python(path.parent / _PYPROJECT)
+        _requires_in(document, path) if path.name == _PYPROJECT else _read_requires_python(path.parent / _PYPROJECT)
     )
     if requires is None:
         return builder
-    return SettingsBuilder(msgspec.structs.replace(written_table, target_version=parse_target_version(requires)))
+    return SettingsBuilder(msgspec.structs.replace(written_table, target_version=_parse_target_version(requires)))
 
 
 def _with_target_of(config_file: ConfigFile, requires: str) -> ConfigFile:
     """The defaults with the target version of a `pyproject.toml` that has no config of ordnung."""
-    table = msgspec.structs.replace(config_file.table, target_version=parse_target_version(requires))
-    return dataclasses.replace(config_file, builder=SettingsBuilder(table))
+    table = msgspec.structs.replace(config_file.table, target_version=_parse_target_version(requires))
+    return replace(config_file, builder=SettingsBuilder(table))
 
 
 def _config_error(path: Path, prefix: str, written: object, error: msgspec.ValidationError) -> ConfigError:
@@ -152,7 +211,7 @@ def _config_error(path: Path, prefix: str, written: object, error: msgspec.Valid
     for scope in ("module", "class"):
         if key.startswith(f"{scope}.groups[...]"):
             rest = key.removeprefix(f"{scope}.groups[...]")
-            groups = table_in(table_in(cast("Document", written), scope), "groups")
+            groups = _table_in(_table_in(cast("Document", written), scope), "groups")
             key = f"{scope}.groups.{_failing_name(groups, GroupTable)}{rest}"
 
     return ConfigError(path=path, key=(prefix + key).rstrip("."), reason=reason)

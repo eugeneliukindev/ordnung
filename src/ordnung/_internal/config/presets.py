@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import dataclasses
-import functools
+from dataclasses import dataclass
+from functools import cache
 from typing import assert_never
 
 from ordnung._internal.config.schema import (
@@ -49,7 +49,7 @@ _SETUP = GroupTable(
 _METHODS = ("classmethod", "abstract-method", "property", "method", "dunder-method", "staticmethod", "*")
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PresetTables:
     """The orders a preset brings, of a module and of a class, with the groups they name."""
 
@@ -57,7 +57,7 @@ class PresetTables:
     class_: ClassTable
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BuiltinOrderTables:
     """A built-in order of classes, and the groups it names."""
 
@@ -65,7 +65,7 @@ class BuiltinOrderTables:
     order: ClassOrderTable
 
 
-@functools.cache  # the same tables for every file of a run
+@cache  # the same tables for every file of a run
 def preset_of(preset: Preset) -> PresetTables:
     """The groups and the orders of a preset."""
     match preset:
@@ -148,7 +148,7 @@ def preset_of(preset: Preset) -> PresetTables:
             assert_never(preset)
 
 
-@functools.cache  # the same tables for every file of a run
+@cache  # the same tables for every file of a run
 def builtin_order_of(name: BuiltinOrder) -> BuiltinOrderTables:  # noqa: WPS212 - a return for each order
     """A built-in order of classes and the groups it brings."""
     match name:

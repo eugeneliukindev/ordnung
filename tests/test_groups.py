@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import ast
-import dataclasses
-import textwrap
+from dataclasses import replace
+from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
@@ -187,7 +187,7 @@ def _in_class(body: str) -> str:
 
 def _last_member(source: str, *, in_class: bool, assignments_are_fields: bool = False) -> Member:
     """The member of the last statement of a module, or of the last class of it."""
-    module = ast.parse(textwrap.dedent(source))
+    module = ast.parse(dedent(source))
     scopes = Scopes(module)
     body, scope = module.body, scopes.module
     if in_class:
@@ -199,7 +199,7 @@ def _last_member(source: str, *, in_class: bool, assignments_are_fields: bool = 
         qualified_names=lambda node, line: scopes.qualified_names(node, scope, line=line),
         member_names=frozenset(name for statement in body for name in bound_names((statement,))),
     )
-    return dataclasses.replace(reader.read((body[-1],)), assignments_are_fields=assignments_are_fields)
+    return replace(reader.read((body[-1],)), assignments_are_fields=assignments_are_fields)
 
 
 def _names(groups: frozenset[BuiltinGroup]) -> set[str]:

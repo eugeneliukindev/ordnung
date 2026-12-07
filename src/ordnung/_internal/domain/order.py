@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import dataclasses
-import enum
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.groups import BuiltinGroup, classify
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 type Place = BuiltinGroup | UserGroup | AnyPrivate | Rest
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class AnyPrivate:
     """The place of the private members no group of the order takes for their kind of name: `private` or `mangled`.
 
@@ -40,7 +40,7 @@ ANY_PRIVATE = (
 )
 
 
-class Sort(enum.StrEnum):
+class Sort(StrEnum):
     """The order of the members inside one group."""
 
     SOURCE = "source"
@@ -48,7 +48,7 @@ class Sort(enum.StrEnum):
     CALLS = "calls"  # each member above what it calls, as a newspaper reads: the story, then the details
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class UserGroup:
     """A group of the user: its name, the condition of its members, and how it sorts them."""
 
@@ -61,14 +61,14 @@ class UserGroup:
         return self.condition.fits(member)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class Rest:
     """The place of the members of no group an order lists: `*`."""
 
     name: str = "*"
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class Rank:
     """The place of a member in an order: the index of its group, and how the group sorts its members."""
 
@@ -154,7 +154,7 @@ class Order:
         return nearest
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class ClassOrder:
     """The order of the members of a class, and what an assignment with no annotation is in it."""
 

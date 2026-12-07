@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import concurrent.futures
-import dataclasses
+from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import msgspec
 
-from ordnung._internal.core.reorder import reorder
-from ordnung._internal.core.results import Reordered
+from ordnung._internal.core.reorder import Reordered, reorder
 from ordnung._internal.outside.cache import FileState
 from ordnung._internal.outside.files import Files
 from ordnung._internal.outside.formatters import FormatterError, find_formatter
@@ -40,7 +39,7 @@ class InOrderCache(Protocol):
         ...
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Selection:
     """The files a run reads: those under some paths, but what the patterns of the configs and the run leave out."""
 
@@ -50,7 +49,7 @@ class Selection:
     force_exclude: bool  # a file left out even when it is named outright
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class ReorderedFile:
     """A file reordered: its source as read, what the core made of it, and the code to write."""
 
@@ -70,7 +69,7 @@ class ReorderedFile:
         return not self.changed and not self.reordered.moves
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FileError:
     """A file ordnung could not reorder, and why; the other files of the run go on."""
 
@@ -154,7 +153,7 @@ class Run:
         self._cache.save()
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _Job:
     """A file to reorder: as it is, the settings it is read by, its formatter, and whether the cache knows it in order."""
 
@@ -165,9 +164,9 @@ class _Job:
     known_in_order: bool
 
 
-def _pool_for(files: int) -> concurrent.futures.Executor:
+def _pool_for(files: int) -> Executor:
     """Processes for several files, as reading Python holds the GIL; a thread for one, with no process to start."""
-    return concurrent.futures.ProcessPoolExecutor() if files > 1 else concurrent.futures.ThreadPoolExecutor()
+    return ProcessPoolExecutor() if files > 1 else ThreadPoolExecutor()
 
 
 def _in_order(job: _Job) -> ReorderedFile:
@@ -177,7 +176,7 @@ def _in_order(job: _Job) -> ReorderedFile:
 
 def _outcome(
     job: _Job,
-    future: concurrent.futures.Future[Reordered],
+    future: Future[Reordered],
     formatter: Formatter | None,
 ) -> ReorderedFile | FileError:
     """A file reordered, formatted when the order changed and a formatter is set; or why it could not be."""

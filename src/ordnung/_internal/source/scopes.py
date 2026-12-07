@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import ast
+import bisect
 import builtins
-import dataclasses
-import enum
+from collections import defaultdict
+from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import TYPE_CHECKING, override
 
 if TYPE_CHECKING:
@@ -17,16 +19,16 @@ type Read = tuple[Access, list[Binding]]  # a read of a name, and the bindings i
 _BUILTINS = frozenset(builtins.__dict__)
 
 
-class ScopeKind(enum.Enum):
+class ScopeKind(Enum):
     """What makes a scope."""
 
-    MODULE = enum.auto()
-    CLASS = enum.auto()
-    FUNCTION = enum.auto()  # a function, a lambda, or the lazy value of a `type` alias
-    COMPREHENSION = enum.auto()
+    MODULE = auto()
+    CLASS = auto()
+    FUNCTION = auto()  # a function, a lambda, or the lazy value of a `type` alias
+    COMPREHENSION = auto()
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class Binding:
     """A name bound in a scope: the line of what binds it, the line it is bound after, and the full name of an import."""
 
@@ -35,20 +37,20 @@ class Binding:
     imported: str | None = None  # `os.path` of `import os.path as p`; `None` for a name the module defines
 
 
-@dataclasses.dataclass(eq=False, slots=True)
+@dataclass(eq=False, slots=True)
 class Scope:
     """A scope: what makes it, the one around it, its qualified name, and the names it binds."""
 
     kind: ScopeKind
     parent: Scope | None
     prefix: str  # what the qualified names of its names start with: `A.` in class `A`, `f.<locals>.` in `f`
-    bindings: dict[str, list[Binding]] = dataclasses.field(default_factory=dict[str, list[Binding]])
-    global_names: set[str] = dataclasses.field(default_factory=set[str])
-    nonlocal_names: set[str] = dataclasses.field(default_factory=set[str])
+    bindings: defaultdict[str, list[Binding]] = field(default_factory=lambda: defaultdict(list))
+    global_names: set[str] = field(default_factory=set[str])
+    nonlocal_names: set[str] = field(default_factory=set[str])
 
     def bind(self, name: str, line: int, *, bound_after: int | None = None, imported: str | None = None) -> None:
         """Note a name this scope binds."""
-        self.bindings.setdefault(name, []).append(Binding(line, bound_after or line, imported))
+        self.bindings[name].append(Binding(line, bound_after or line, imported))
 
     def bindings_seen(self, name: str, *, read_in: Scope, line: int) -> list[Binding]:
         """The bindings of a name in this scope that a read of it in `read_in`, on a line, sees.
@@ -65,7 +67,7 @@ class Scope:
         return bindings
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class Access:
     """A read of a name: where it is, the scope it is read in, and what the annotation it is in annotates."""
 
@@ -75,10 +77,19 @@ class Access:
     annotation_of: Annotated | None  # `None` out of an annotation
 
 
-class Scopes:
-    """The scopes of a module, the scope of the body of each class, and every read of a name."""
+@dataclass(frozen=True, slots=True)
+class AttributeRead:
+    """An attribute of a name, read or set, as `save` of `self.save`: the name, the attribute and the line."""
 
-    __slots__ = ("_resolved", "accesses", "module", "of_class")
+    receiver: str
+    attribute: str
+    line: int
+
+
+class Scopes:
+    """The scopes of a module, the scope of the body of each class, every read of a name and of an attribute of one."""
+
+    __slots__ = ("_attribute_lines", "_attribute_reads", "_resolved", "accesses", "module", "of_class")
 
     def __init__(self, module: ast.Module) -> None:
         """Read the scopes of a module, each name it binds and each read of a name."""
@@ -87,6 +98,8 @@ class Scopes:
         self.module = visitor.module
         self.of_class = visitor.of_class
         self.accesses = visitor.accesses
+        self._attribute_reads = sorted(visitor.attribute_reads, key=lambda read: read.line)
+        self._attribute_lines = [read.line for read in self._attribute_reads]
         self._resolved: dict[Scope, list[Read]] = {}
         for access in self.accesses:
             scope, bindings = self.resolve(access.name, access.scope, line=access.line)
@@ -96,6 +109,12 @@ class Scopes:
     def reads_of(self, scope: Scope) -> list[Read]:
         """Each read of a name that resolves to bindings of a scope, with those bindings."""
         return self._resolved.get(scope, [])
+
+    def attribute_reads(self, first: int, last: int) -> list[AttributeRead]:
+        """The reads of an attribute of a name on the lines from `first` to `last`."""
+        start = bisect.bisect_left(self._attribute_lines, first)
+        end = bisect.bisect_right(self._attribute_lines, last)
+        return self._attribute_reads[start:end]
 
     def resolve(self, name: str, scope: Scope, *, line: int) -> tuple[Scope | None, list[Binding]]:
         """The scope a name read in a scope on a line resolves to, as Python resolves it, and the bindings it refers to.
@@ -155,6 +174,7 @@ class _Visitor(ast.NodeVisitor):  # noqa: WPS214 - a hook for each node that bin
         self.module = Scope(ScopeKind.MODULE, None, "")
         self.of_class: dict[ast.ClassDef, Scope] = {}
         self.accesses: list[Access] = []
+        self.attribute_reads: list[AttributeRead] = []
         self._scope: Scope = self.module
         self._annotation_of: Annotated | None = None
 
@@ -164,6 +184,12 @@ class _Visitor(ast.NodeVisitor):  # noqa: WPS214 - a hook for each node that bin
             self._scope.bind(node.id, node.lineno)
         else:
             self.accesses.append(Access(node.id, node.lineno, self._scope, self._annotation_of))
+
+    @override
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if isinstance(node.value, ast.Name):
+            self.attribute_reads.append(AttributeRead(node.value.id, node.attr, node.lineno))
+        self.generic_visit(node)
 
     @override
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:

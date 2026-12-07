@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import textwrap
+from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
@@ -8,8 +8,7 @@ import pytest
 from ordnung._internal.cli.report import RULES
 from ordnung._internal.source.code_parts import SectionComments
 from ordnung._internal.source.comments import is_noqa
-from ordnung._internal.source.file import SourceFile
-from ordnung._internal.source.names import TargetVersion
+from ordnung._internal.source.file import SourceFile, TargetVersion
 
 if TYPE_CHECKING:
     from ordnung._internal.domain.body import Body
@@ -229,7 +228,7 @@ def test_noqa_obeys_every_code_ordnung_reports() -> None:
 def _body(source: str, section_comments: SectionComments) -> Body:
     """The body of the one class of a source, or of the module when it holds no class alone."""
     read = SourceFile.read(
-        textwrap.dedent(source).lstrip().encode(),
+        dedent(source).lstrip().encode(),
         section_comments=section_comments,
         target_version=TargetVersion.PY312,
         registers=lambda _: False,

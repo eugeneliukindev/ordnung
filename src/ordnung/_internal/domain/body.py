@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-import dataclasses
-import enum
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ordnung._internal.domain.member import Member
 
 
-class BodyKind(enum.StrEnum):
+class BodyKind(StrEnum):
     """What a body is the body of: a module or a class."""
 
     MODULE = "module"
     CLASS = "class"
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Part:
     """A part of a body: a unit that may move, a unit that stays where it is, or the comments that head a section."""
 
@@ -27,7 +27,7 @@ class Part:
     column: int
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Owner:
     """The class a body is of."""
 
@@ -36,7 +36,7 @@ class Owner:
     member: Member  # the class itself, as a member of the body around it
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Body:
     """The body of a module or of a class, in the order of the source."""
 

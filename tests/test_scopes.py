@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-import textwrap
+from textwrap import dedent
 
 import pytest
 
@@ -58,7 +58,7 @@ from ordnung._internal.source.scopes import Scopes
     ],
 )
 def test_name_read_refers_to_the_bindings_python_sees(source: str, name: str, line: int, expected: list[int]) -> None:
-    scopes = Scopes(ast.parse(textwrap.dedent(source)))
+    scopes = Scopes(ast.parse(dedent(source)))
     access = next(access for access in scopes.accesses if access.name == name and access.line == line)
 
     _, bindings = scopes.resolve(access.name, access.scope, line=access.line)

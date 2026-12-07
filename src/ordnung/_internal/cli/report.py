@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import collections
-import dataclasses
-import enum
-import itertools
 import json
-import operator
+from collections import Counter
+from dataclasses import dataclass
+from enum import StrEnum
+from itertools import groupby
+from operator import itemgetter
 from typing import TYPE_CHECKING, TypedDict, assert_never
 
 from ordnung._internal.domain.body import BodyKind
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from ordnung._internal.domain.planner import Hold, Move, Placement
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Rule:
     """A code of a violation, what it means, and why it matters."""
 
@@ -54,7 +54,7 @@ RULES = (
 )
 
 
-class OutputFormat(enum.StrEnum):
+class OutputFormat(StrEnum):
     """How `ordnung check` prints the violations."""
 
     FULL = "full"
@@ -73,7 +73,7 @@ class _JsonViolation(TypedDict):
     column: int
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class Violation:
     """A member out of order in a file."""
 
@@ -129,7 +129,7 @@ def rule_of(body_kind: BodyKind) -> Rule:
 
 def render_statistics(violations: Sequence[Violation]) -> str:
     """The count of the violations of each code, most first."""
-    counts = collections.Counter(violation.move.body_kind for violation in violations)
+    counts = Counter(violation.move.body_kind for violation in violations)
     rules = [(rule_of(scope), count) for scope, count in counts.most_common()]
     return "".join(f"{count:>5}\t{rule.code}\t{rule.summary}\n" for rule, count in rules)
 
@@ -147,9 +147,7 @@ def render_groups(path: str, placements: Sequence[Placement], *, text_of: Callab
 
     bodies = [(placement.owner, placement.order) for placement in placements]
     lines = [path]
-    for (owner, order), rows in itertools.groupby(
-        zip(bodies, placements, names, strict=True), key=operator.itemgetter(0)
-    ):
+    for (owner, order), rows in groupby(zip(bodies, placements, names, strict=True), key=itemgetter(0)):
         lines.append(f"  {_body(owner, order)}")
         lines += [_row(placement, name, widths) for _, placement, name in rows]
 

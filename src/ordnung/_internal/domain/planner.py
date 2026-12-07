@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import bisect
-import collections
-import dataclasses
-import graphlib
 import heapq
+from collections import defaultdict
+from dataclasses import dataclass, replace
+from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.conditions import Calls, Is, PassesModuleName
@@ -41,7 +41,7 @@ _CALLS_AT_IMPORT = Calls() & ~InGroup(LOGGER)
 _GIVEN_MODULE_NAME = PassesModuleName() & ~InGroup(LOGGER, APP)
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Move:
     """A member out of order: where it is, and the member it must come right after, if any."""
 
@@ -54,7 +54,7 @@ class Move:
     after_group: str | None
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Hold:
     """Why a member stays below a member of a group that comes after its own: that member, and the rule."""
 
@@ -64,7 +64,7 @@ class Hold:
     reason: Reason
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Placement:
     """A member as ordnung places it: its body, its group, and what holds it, if anything."""
 
@@ -76,7 +76,7 @@ class Placement:
     hold: Hold | None
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Plan:
     """What is decided for a body: the arrangement of its parts, the members that move, and where each goes."""
 
@@ -85,7 +85,7 @@ class Plan:
     placements: tuple[Placement, ...]  # in the order of the source
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Planner:
     """Decides the order of a body: by the order of the module, or by that of the first order of classes that fits."""
 
@@ -113,12 +113,12 @@ class Planner:
         if class_order.assignments_are_fields or ENUM.fits(body.owner.member):
             assignments = {Statement.ASSIGNMENT, Statement.ANNOTATION}
             parts = [
-                dataclasses.replace(part, member=dataclasses.replace(member, assignments_are_fields=True))
+                replace(part, member=replace(member, assignments_are_fields=True))
                 if (member := part.member) is not None and member.statement in assignments
                 else part
                 for part in body.parts
             ]
-            body = dataclasses.replace(body, parts=tuple(parts))
+            body = replace(body, parts=tuple(parts))
 
         rules: tuple[Rule, ...] = (
             *safety,
@@ -128,7 +128,7 @@ class Planner:
         return _plan_of(body, class_order.order, rules, order_name=class_order.name)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class _Ranked:
     """A member that may move, with the place its group gives it."""
 
@@ -150,7 +150,7 @@ def _topological_order(  # noqa: WPS210 - the sort and the heap of what is free,
     positions = _calls_first(ranks, reads)
     keys = [_key(ranked, early=early[index], position=positions[index]) for index, ranked in enumerate(ranks)]
 
-    sorter: graphlib.TopologicalSorter[int] = graphlib.TopologicalSorter(dict.fromkeys(range(len(ranks)), ()))
+    sorter: TopologicalSorter[int] = TopologicalSorter(dict.fromkeys(range(len(ranks)), ()))
     for constraint in constraints:
         sorter.add(constraint.after, constraint.before)
     sorter.prepare()
@@ -317,7 +317,7 @@ def _calls_first(  # noqa: WPS210 - the groups, who reads whom, and the walk dow
         for index, ranked in enumerate(ranks)
         if ranked is not None and ranked.rank.sort is Sort.CALLS
     }
-    read: dict[int, list[int]] = collections.defaultdict(list)  # by a member, those of its group it reads
+    read: dict[int, list[int]] = defaultdict(list)  # by a member, those of its group it reads
     for definer, user in sorted(reads):
         if definer in group_of and group_of[definer] == group_of.get(user):
             read[user].append(definer)

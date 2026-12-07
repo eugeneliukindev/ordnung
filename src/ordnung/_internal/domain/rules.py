@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import dataclasses
-import enum
-import itertools
+from dataclasses import dataclass
+from enum import Enum
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.member import Statement
@@ -21,7 +21,7 @@ type Rule = Callable[[Body], Iterable[Constraint]]  # its constraints over a bod
 _ENUM_HOOKS = frozenset(("_generate_next_value_", "_ignore_"))
 
 
-class Reason(enum.Enum):
+class Reason(Enum):
     """Why a part stays before another, in the words of the report."""
 
     HEAD = "the docstring and `from __future__` come first"
@@ -36,7 +36,7 @@ class Reason(enum.Enum):
     ENUM_HOOKS = "`_generate_next_value_` and `_ignore_` go before the members of their Enum"
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class Constraint:
     """The part at `before` stays before the part at `after`: both are indices of the parts of a body."""
 
@@ -45,7 +45,7 @@ class Constraint:
     reason: Reason
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class KeepsOrderAmong:
     """The members that fit a condition, such as the fields, keep the order they have among themselves."""
 
@@ -55,10 +55,10 @@ class KeepsOrderAmong:
     def __call__(self, body: Body) -> Iterator[Constraint]:
         """Each member that fits before the next that fits."""
         chain = [index for index, part in enumerate(body.parts) if _fits(self.members, part.member)]
-        return (Constraint(before, after, self.reason) for before, after in itertools.pairwise(chain))
+        return (Constraint(before, after, self.reason) for before, after in pairwise(chain))
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class NeverMovesUp:
     """A member that fits a condition never moves up: all that is above it stays above it."""
 
@@ -72,7 +72,7 @@ class NeverMovesUp:
                 yield from (Constraint(earlier, index, self.reason) for earlier in range(index))
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class EnumHooksFirst:
     """What an Enum reads as it makes its members goes before each member below it.
 

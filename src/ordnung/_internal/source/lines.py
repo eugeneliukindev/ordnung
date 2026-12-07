@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import ast
 import io
-import itertools
 import tokenize
+from itertools import takewhile
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -74,10 +74,8 @@ class StatementLines:
             return end  # no block, or one on the line of its header
 
         depth = block[0].col_offset
-        between = itertools.takewhile(self._lines.is_between, range(end + 1, len(self._lines) + 1))
-        as_deep = itertools.takewhile(
-            lambda line: self._lines.is_blank(line) or self._lines.indent(line) >= depth, between
-        )
+        between = takewhile(self._lines.is_between, range(end + 1, len(self._lines) + 1))
+        as_deep = takewhile(lambda line: self._lines.is_blank(line) or self._lines.indent(line) >= depth, between)
         return max((line for line in as_deep if not self._lines.is_blank(line)), default=end)
 
     def header_end(self, node: ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) -> int:

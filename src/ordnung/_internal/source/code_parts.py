@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import ast
-import collections
-import dataclasses
-import enum
+from collections import Counter
+from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.member import Statement
@@ -18,14 +18,14 @@ if TYPE_CHECKING:
     from ordnung._internal.source.members import Written
 
 
-class SectionComments(enum.StrEnum):
+class SectionComments(StrEnum):
     """What a comment does that a blank line parts from the member below it."""
 
     BARRIER = "barrier"
     ATTACH = "attach"
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class Line:
     """A line between statements: blank, or a comment alone."""
 
@@ -33,7 +33,7 @@ class Line:
     comment: str | None  # `None` for a blank line
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Stretch:
     """Statements as written: the lines above them, their own lines, and the comments on the lines that name them."""
 
@@ -44,7 +44,7 @@ class Stretch:
     naming_comments: tuple[str, ...]  # at the end of a decorator, of the `def` or `class`, or of a simple statement
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class CodePart:
     """Statements that move together, with the lines above the first of them."""
 
@@ -53,12 +53,17 @@ class CodePart:
     headed: int = 0  # how many leading lines of the first stretch head a section, which keeps them in place
 
     @property
+    def bound_names(self) -> set[str]:
+        """The names the statements of the part bind by a definition or an assignment."""
+        return {name for stretch in self.stretches for name in bound_names(stretch.written)}
+
+    @property
     def first_statement(self) -> ast.stmt:
         """The statement the part starts with, which names it."""
         return self.stretches[0].written[0]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class CodeSection:
     """The comments that head a part of a body: they stay where they are, and nothing passes them."""
 
@@ -149,10 +154,10 @@ def _switched_off(stretches: Sequence[Stretch]) -> list[bool]:
 
 def _names_defined_twice_kept(parts: list[CodePart | CodeSection]) -> list[CodePart | CodeSection]:
     """The parts with each one that defines a name another defines too kept in place: which wins depends on order."""
-    counts = collections.Counter(name for part in parts if isinstance(part, CodePart) for name in _bound_names(part))
+    counts = Counter(name for part in parts if isinstance(part, CodePart) for name in part.bound_names)
     return [
-        dataclasses.replace(part, is_barrier=True)
-        if isinstance(part, CodePart) and any(counts[name] > 1 for name in _bound_names(part))
+        replace(part, is_barrier=True)
+        if isinstance(part, CodePart) and any(counts[name] > 1 for name in part.bound_names)
         else part
         for part in parts
     ]
@@ -214,10 +219,6 @@ def _goes_with(stretch: Stretch, previous: Stretch) -> bool:
             return statement_of(stretch.written) is Statement.DOCSTRING
         case _:
             return False
-
-
-def _bound_names(code_part: CodePart) -> set[str]:
-    return {name for stretch in code_part.stretches for name in bound_names(stretch.written)}
 
 
 def _has_overload(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:

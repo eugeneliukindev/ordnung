@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import contextlib
-import dataclasses
 import hashlib
+from contextlib import suppress
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
 import msgspec
@@ -16,7 +16,7 @@ _DIRECTORY = ".ordnung_cache"
 _IGNORE_ALL = "# made by ordnung, which reads it again on the next run\n*\n"
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FileState:
     """A file as a run sees it: where it is, and a digest of its source and of the settings it is read by."""
 
@@ -57,7 +57,7 @@ class Cache:
     def save(self) -> None:
         """Write what was remembered under each root; a root that cannot be written is left as it was."""
         for root in self._remembered:
-            with contextlib.suppress(OSError):  # a cache is a shortcut: a run goes on without one
+            with suppress(OSError):  # a cache is a shortcut: a run goes on without one
                 self._write(root)
 
     def _write(self, root: Path) -> None:

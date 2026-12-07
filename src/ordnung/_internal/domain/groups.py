@@ -9,7 +9,7 @@ below that, `mangled-<group>`.
 
 from __future__ import annotations
 
-import dataclasses
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
 
 from ordnung._internal.domain.body import BodyKind
@@ -58,7 +58,7 @@ _BINARY_OPERATORS = (
 )
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class BuiltinGroup:
     """A built-in group, a node of the tree of groups."""
 

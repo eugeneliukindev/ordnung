@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import enum
+from enum import StrEnum
 
 import msgspec
 
@@ -10,7 +10,7 @@ from ordnung._internal.domain.member import Visibility
 from ordnung._internal.domain.order import Sort
 from ordnung._internal.outside.formatters import FormatterName
 from ordnung._internal.source.code_parts import SectionComments
-from ordnung._internal.source.names import TargetVersion
+from ordnung._internal.source.file import TargetVersion
 
 PRESET_ORDER = "..."  # in a `group-order`: the places of the preset it does not list, in their order
 NAME_SLOT = "name:"  # `name:save` in a `group-order`: a group of that one name, with no table
@@ -74,14 +74,14 @@ SAFE_DECORATORS = (
 _CLASS = "class"
 
 
-class PlainAssignments(enum.StrEnum):
+class PlainAssignments(StrEnum):
     """What an assignment with no annotation is in a class: a variable of the class, or a field of its instances."""
 
     CLASS_VARIABLE = "class-variable"
     FIELD = "field"
 
 
-class Preset(enum.StrEnum):
+class Preset(StrEnum):
     """A whole order of the members of a module and of a class, ready to take."""
 
     ORDNUNG = "ordnung"
@@ -89,7 +89,7 @@ class Preset(enum.StrEnum):
     CCE = "cce"
 
 
-class BuiltinOrder(enum.StrEnum):
+class BuiltinOrder(StrEnum):
     """An order of classes ordnung ships, for the classes of one sort."""
 
     DJANGO = "django"

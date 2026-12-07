@@ -5,8 +5,8 @@ The turning finds the mistakes the types of the tables cannot tell: how the grou
 
 from __future__ import annotations
 
-import dataclasses
-import functools
+from dataclasses import dataclass
+from functools import reduce
 from typing import TYPE_CHECKING
 
 import msgspec
@@ -23,7 +23,7 @@ from ordnung._internal.config.schema import (
     NestedOrderTable,
     PlainAssignments,
 )
-from ordnung._internal.core.settings import Settings
+from ordnung._internal.core.reorder import Settings
 from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
     Annotated,
@@ -91,7 +91,7 @@ class SettingsBuilder:
         ]
 
         # each override is checked as the config is read; groups only add up, so together they hold too
-        return SettingsBuilder(functools.reduce(_laid_over, applied, self.table))
+        return SettingsBuilder(reduce(_laid_over, applied, self.table))
 
     def build(self) -> Settings:
         """What the core orders a file by.
@@ -115,7 +115,7 @@ class SettingsBuilder:
         return _unused_group_mistake(self._written)
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _OrderNames:
     """What the names of one `group-order` stand for, and the key its mistakes are told at."""
 
@@ -330,7 +330,7 @@ def _build_filter(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Con
 
     if not filters:
         return Anything()
-    return functools.reduce(lambda left, right: left & right, filters)
+    return reduce(lambda left, right: left & right, filters)
 
 
 def _build_order(

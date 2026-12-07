@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import dataclasses
-import difflib
 import io
-import operator
 import sys
 import tokenize
 import traceback
+from dataclasses import dataclass
+from difflib import unified_diff
+from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, override
 
@@ -25,8 +25,7 @@ from ordnung._internal.cli.report import (
     render_statistics,
     render_violations,
 )
-from ordnung._internal.config.documents import ConfigError
-from ordnung._internal.config.files import ConfigFiles
+from ordnung._internal.config.files import ConfigError, ConfigFiles
 from ordnung._internal.core.reorder import reorder
 from ordnung._internal.outside.cache import Cache, NoCache
 from ordnung._internal.outside.formatters import (
@@ -173,7 +172,7 @@ def check(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a pa
             for reordered_file in reordered
             for move in reordered_file.reordered.moves
         ),
-        key=operator.attrgetter("path", "move.line", "move.column"),
+        key=attrgetter("path", "move.line", "move.column"),
     )
     changed = [reordered_file for reordered_file in reordered if reordered_file.changed]
 
@@ -291,7 +290,7 @@ def version() -> None:
     click.echo(f"ordnung {ordnung.__version__}")
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _Common:
     """The options of both `check` and `format`."""
 
@@ -387,7 +386,7 @@ def _write(reordered: list[ReorderedFile], options: _Common) -> None:
 def _diff(reordered_file: ReorderedFile) -> str:
     shown = _shown(reordered_file.path)
     # by lines without their ends: a file of `\r\n` prints as the rest of the output
-    lines = difflib.unified_diff(
+    lines = unified_diff(
         _text(reordered_file.source).splitlines(),
         _text(reordered_file.output).splitlines(),
         fromfile=shown,

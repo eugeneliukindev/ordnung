@@ -15,7 +15,7 @@ from ordnung._internal.domain.planner import Move
 from ordnung._internal.source.file import SourceError
 
 if TYPE_CHECKING:
-    from ordnung._internal.core.settings import Settings
+    from ordnung._internal.core.reorder import Settings
 
 CASES = [pytest.param(path, id=path.name) for path in sorted((Path(__file__).parent / "cases").iterdir())]
 

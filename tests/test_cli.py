@@ -15,8 +15,7 @@ from ordnung._internal.core.reorder import reorder
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from ordnung._internal.core.results import Reordered
-    from ordnung._internal.core.settings import Settings
+    from ordnung._internal.core.reorder import Reordered, Settings
 
 OUT_OF_ORDER = "def run():\n    pass\n\n\nLIMIT = 1\n"
 IN_ORDER = "LIMIT = 1\n\n\ndef run():\n    pass\n"

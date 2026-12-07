@@ -12,7 +12,7 @@ from ordnung._internal.cli import commands
 from ordnung._internal.config.builder import SettingsBuilder
 from ordnung._internal.config.schema import SettingsTable
 from ordnung._internal.domain.order import Sort
-from ordnung._internal.source.names import TargetVersion
+from ordnung._internal.source.file import TargetVersion
 
 FUNCTIONS = "def update():\n    pass\n\n\ndef create():\n    pass\n"
 KEYS = Path(__file__).parent.parent / "docs" / "reference" / "keys.md"
