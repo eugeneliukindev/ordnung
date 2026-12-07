@@ -90,15 +90,15 @@ class SourceFile:
         wrapper.visit(reader)
         return cls(source, wrapper.module, reader.bodies)
 
-    def rewritten(self, orders: Sequence[Sequence[int]]) -> bytes:
+    def write(self, arrangements: Sequence[Sequence[int]]) -> bytes:
         """The source with the parts of each body in its order: indices of its `parts`, one order for each of `bodies`.
 
         Raises `UnexpectedChangeError` when the module written holds more than its parts moved: a bug of ordnung.
         """
-        if self._module is None or all(list(order) == sorted(order) for order in orders):
+        if self._module is None or all(list(arrangement) == sorted(arrangement) for arrangement in arrangements):
             return self._source
 
-        written = self._module.visit(_Writer(self._read, orders))
+        written = self._module.visit(_Writer(self._read, arrangements))
         if _code_lines(written.bytes) != _code_lines(self._source):  # pragma: no cover  # a bug
             raise UnexpectedChangeError
 
@@ -267,23 +267,25 @@ class _Writer(libcst.CSTTransformer):
     def __init__(
         self,
         bodies: Sequence[_ReadBody],
-        orders: Sequence[Sequence[int]],
+        arrangements: Sequence[Sequence[int]],
     ) -> None:
         super().__init__()
 
         # by the node of a body as parsed: the parts it was cut into, and their order
-        self._orders = {read.node: (read.code_parts, order) for read, order in zip(bodies, orders, strict=True)}
+        self._arrangements = {
+            read.node: (read.code_parts, arrangement) for read, arrangement in zip(bodies, arrangements, strict=True)
+        }
 
     @override
     def leave_ClassDef(self, original_node: libcst.ClassDef, updated_node: libcst.ClassDef) -> libcst.ClassDef:
         block = updated_node.body
-        if original_node not in self._orders or not isinstance(block, libcst.IndentedBlock):
+        if original_node not in self._arrangements or not isinstance(block, libcst.IndentedBlock):
             return updated_node
         return updated_node.with_changes(body=block.with_changes(body=self._ordered(original_node, block.body)))
 
     @override
     def leave_Module(self, original_node: libcst.Module, updated_node: libcst.Module) -> libcst.Module:
-        if original_node not in self._orders:  # pragma: no cover  # a module of no body is not written
+        if original_node not in self._arrangements:  # pragma: no cover  # a module of no body is not written
             return updated_node
         return updated_node.with_changes(body=self._ordered(original_node, updated_node.body))
 
@@ -293,7 +295,7 @@ class _Writer(libcst.CSTTransformer):
         statements: Sequence[libcst.BaseStatement],
     ) -> list[libcst.BaseStatement]:
         """The statements as changed inside, cut where the statements as parsed were, and put in their order."""
-        code_parts, order = self._orders[original_node]
+        code_parts, arrangement = self._arrangements[original_node]
 
         start = 0
         updated: list[CodePart | CodeSection] = []
@@ -305,7 +307,7 @@ class _Writer(libcst.CSTTransformer):
             else:
                 updated.append(part)
 
-        return join(updated, order)
+        return join(updated, arrangement)
 
 
 def _code_lines(source: bytes) -> list[bytes]:

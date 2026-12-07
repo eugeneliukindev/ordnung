@@ -78,9 +78,9 @@ class Placement:
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class Plan:
-    """The order decided for a body: the indices of its parts in order, the moves, and the placements."""
+    """What is decided for a body: the arrangement of its parts, the members that move, and where each goes."""
 
-    order: tuple[int, ...]
+    arrangement: tuple[int, ...]  # the indices of the parts of the body, in the order decided
     moves: tuple[Move, ...]
     placements: tuple[Placement, ...]  # in the order of the source
 
@@ -195,7 +195,7 @@ def _plan_of(body: Body, order: Order, rules: Sequence[Rule], *, order_name: str
     ordered = topological_order(ranks, constraints, body.reads)
 
     return Plan(
-        order=tuple(ordered),
+        arrangement=tuple(ordered),
         moves=tuple(_moves(body, ranks, ordered)),
         placements=tuple(_placements(body, ranks, constraints, order_name=order_name)),
     )

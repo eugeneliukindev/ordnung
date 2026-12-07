@@ -16,7 +16,7 @@ def test_plan_puts_constant_before_function() -> None:
 
     plan = _planner().plan(body)
 
-    assert plan.order == (1, 0)
+    assert plan.arrangement == (1, 0)
 
 
 def test_plan_keeps_member_needed_at_import_above_its_user() -> None:
@@ -24,7 +24,7 @@ def test_plan_keeps_member_needed_at_import_above_its_user() -> None:
 
     plan = _planner().plan(body)
 
-    assert (plan.order, plan.moves) == ((0, 1), ())
+    assert (plan.arrangement, plan.moves) == ((0, 1), ())
 
 
 def _planner() -> Planner:

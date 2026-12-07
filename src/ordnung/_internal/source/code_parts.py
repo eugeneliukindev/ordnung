@@ -82,12 +82,13 @@ def cut(  # noqa: WPS210, WPS231  # one pass over the body: pragmas, sections, g
 
 def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the parts that take them
     parts: Sequence[CodePart | CodeSection],
-    order: Sequence[int],
+    arrangement: Sequence[int],
 ) -> list[libcst.BaseStatement]:
-    """Put parts and sections back into a body, in `order`: indices of `parts`.
+    """Put parts and sections back into a body, in their `arrangement`: indices of `parts`.
 
+    The lines of a section go above the statement that follows it. The blank lines above a part stay at its place in
     the body and its comments go with it; a definition next to a new neighbour gets the blank lines the definitions of
-
+    the body have. A part below the part that was above it in the source, or first as it was, keeps its lines.
     """
     code_parts = [part for part in parts if isinstance(part, CodePart)]
     above = {id(code_part): code_parts[index - 1] if index else None for index, code_part in enumerate(code_parts)}
@@ -100,7 +101,7 @@ def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the parts 
     body: list[libcst.BaseStatement] = []
     heading: tuple[libcst.EmptyLine, ...] = ()
     placed: list[CodePart] = []
-    for position in order:
+    for position in arrangement:
         part = parts[position]
         match part:
             case CodeSection(lines=lines):

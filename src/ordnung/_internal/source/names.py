@@ -82,7 +82,10 @@ def reads(
     places: Places,
     owners: frozenset[str],
 ) -> set[tuple[int, int]]:
-    """The pairs of indices of `parts`, each a part and another that reads what it defines, at import or later."""
+    """The pairs of indices of `parts`, each a part and another that reads what it defines, at import or later.
+
+    A part reads a name the body defines, or an attribute of one of `owners`, such as `self.save` in a class.
+    """
     statements = places.statements_of(parts)
     found = {(definer, user) for definer, user, _ in _reads(scope, statements)}
     if not owners:
@@ -121,7 +124,7 @@ def _accesses(
         definer = (
             statements.unit_holding(assignment.node) if isinstance(assignment, libcst.metadata.Assignment) else None
         )
-        if definer is not None:  # pragma: no branch  # each name of the scope is bound in a code_part of the body
+        if definer is not None:  # pragma: no branch  # each name of the scope is bound in a part of the body
             yield from (
                 (definer, access)
                 for access in assignment.references
