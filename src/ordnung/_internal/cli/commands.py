@@ -6,7 +6,7 @@ import sys
 import traceback
 from enum import IntEnum, StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, override
+from typing import Any, override
 
 import click
 
@@ -26,9 +26,6 @@ from ordnung._internal.cli.report import (
 )
 from ordnung._internal.config.files import ConfigError
 from ordnung._internal.outside.formatters import FormatterName, FormatterNotFoundError
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 _ISSUES = "https://github.com/eugeneliukindev/ordnung/issues"
 
@@ -88,53 +85,47 @@ def commands() -> None:
     """Put the members of Python files and classes in the order you configure."""
 
 
-def _shared_options[**P, R](command: Callable[P, R]) -> Callable[P, R]:
-    """The options `check` and `format` share, each a field of `CommandFiles`."""
-    options = (
-        click.argument("paths", nargs=-1, type=click.Path(exists=True, path_type=Path)),
-        click.option("--exclude", multiple=True, help="A pattern of what to leave out, in place of the config's."),
-        click.option("--extend-exclude", multiple=True, help="A pattern of what to leave out, besides the config's."),
-        click.option("--force-exclude", is_flag=True, help="Leave out the excluded files even when named outright."),
-        click.option(
-            "--stdin-filename",
+def _shared_parameters() -> list[click.Parameter]:
+    """The options `check` and `format` share, each a field of `CommandFiles`; made anew for each command."""
+    return [
+        click.Argument(["paths"], nargs=-1, type=click.Path(exists=True, path_type=Path)),
+        click.Option(["--exclude"], multiple=True, help="A pattern of what to leave out, in place of the config's."),
+        click.Option(["--extend-exclude"], multiple=True, help="A pattern of what to leave out, besides the config's."),
+        click.Option(["--force-exclude"], is_flag=True, help="Leave out the excluded files even when named outright."),
+        click.Option(
+            ["--stdin-filename"],
             type=click.Path(path_type=Path),
             help="Read the code from stdin, as the file of this path, and write it to stdout.",
         ),
-        click.option(
-            "--config",
+        click.Option(
+            ["--config"],
             type=click.Path(exists=True, dir_okay=False, path_type=Path),
             help="Take this file of the config for every file, in place of the nearest one.",
         ),
-        click.option(
-            "--formatter",
+        click.Option(
+            ["--formatter"],
             type=click.Choice(FormatterName, case_sensitive=False),
             help="Put the files ordnung changed through this formatter, in place of the one of the config.",
         ),
-        click.option(
-            "--show-settings",
+        click.Option(
+            ["--show-settings"],
             type=click.Path(path_type=Path),
             help="Print the settings that apply to this file, and stop.",
         ),
-        click.option("--show-files", is_flag=True, help="List the files the command would read, and stop."),
-        click.option("-q", "--quiet", is_flag=True, help="Print the violations and the diffs alone."),
-        click.option("-v", "--verbose", is_flag=True, help="Print each file as it is read."),
-        click.option(
-            "--no-cache",
-            "cache",
+        click.Option(["--show-files"], is_flag=True, help="List the files the command would read, and stop."),
+        click.Option(["-q", "--quiet"], is_flag=True, help="Print the violations and the diffs alone."),
+        click.Option(["-v", "--verbose"], is_flag=True, help="Print each file as it is read."),
+        click.Option(
+            ["--no-cache", "cache"],
             is_flag=True,
             flag_value=False,
             default=True,
             help="Read every file, also those found in order before.",
         ),
-    )
-
-    for option in reversed(options):
-        command = option(command)
-    return command
+    ]
 
 
-@commands.command()
-@_shared_options
+@commands.command(params=_shared_parameters())
 @click.option("--fix", is_flag=True, help="Reorder the files.")
 @click.option("--diff", is_flag=True, help="Print what --fix would change, and change nothing.")
 @click.option("--exit-non-zero-on-fix", is_flag=True, help="Exit with 1 when --fix changed a file.")
@@ -177,8 +168,7 @@ def check(  # noqa: WPS211, WPS216, WPS231 - the options of click, a branch for 
     sys.exit(_exit_code(errors=reordered.errors, left=left))
 
 
-@commands.command(name="format")
-@_shared_options
+@commands.command(name="format", params=_shared_parameters())
 @click.option("--check", "check_only", is_flag=True, help="Change nothing; exit with 1 when a file would change.")
 @click.option("--diff", is_flag=True, help="Print the diff and change nothing; exit with 1 when a file would change.")
 def format_(
