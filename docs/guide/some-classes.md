@@ -53,6 +53,121 @@ A class takes the first order that fits:
     A base class is followed inside the file only: a model over an abstract model of another module fits by a glob,
     such as `base = ["*Model"]`.
 
+## A built-in order is an override
+
+A built-in order is an entry of `class.overrides` that ordnung writes for you, with the groups it brings. Your own
+overrides are tried before it: an override whose `match` fits the same classes takes its place. To change a built-in
+order, copy it from below into your config and change it there; it may stay in `class.builtin`, as yours wins.
+
+??? example "`django`"
+
+    ```toml
+    [tool.ordnung.class.groups]
+    managers = { value = ["django.db.models.Manager", "*Manager"] }
+
+    [[tool.ordnung.class.overrides]]
+    name = "django"
+    match = { base = ["django.db.models.Model"] }
+    group-order = [
+        "docstring",
+        "field",
+        "managers",
+        "nested-class",
+        "dunder-method",
+        "name:save",
+        "name:get_absolute_url",
+        "*",
+    ]
+    plain-assignments = "field"
+    ```
+
+??? example "`pytest`"
+
+    ```toml
+    [tool.ordnung.class.groups]
+    setup = { kind = ["method"], name = ["setup*", "teardown*", "setUp*", "tearDown*", "asyncSetUp", "asyncTearDown"] }
+
+    [[tool.ordnung.class.overrides]]
+    name = "pytest"
+    match = { name = ["Test*"] }
+    group-order = ["docstring", "fixture", "setup", "test", "*"]
+    ```
+
+??? example "`enum`"
+
+    ```toml
+    [[tool.ordnung.class.overrides]]
+    name = "enum"
+    match = { kind = ["enum"] }
+    group-order = ["docstring", "sunder-variable", "field", "*"]
+    ```
+
+??? example "`pydantic`"
+
+    ```toml
+    [tool.ordnung.class.groups]
+    validators = { decorator = ["pydantic.field_validator", "pydantic.model_validator", "pydantic.field_serializer", "pydantic.model_serializer", "pydantic.validator", "pydantic.root_validator"] }
+
+    [[tool.ordnung.class.overrides]]
+    name = "pydantic"
+    match = { base = ["pydantic.BaseModel", "pydantic.main.BaseModel", "pydantic_settings.BaseSettings"] }
+    group-order = [
+        "docstring",
+        "name:model_config",
+        "constant",
+        "class-variable",
+        "field",
+        "validators",
+        "classmethod",
+        "abstract-method",
+        "property",
+        "method",
+        "dunder-method",
+        "staticmethod",
+        "*",
+    ]
+    ```
+
+??? example "`sqlalchemy`"
+
+    ```toml
+    [tool.ordnung.class.groups]
+    hybrids = { decorator = ["sqlalchemy.ext.hybrid.hybrid_property", "sqlalchemy.ext.hybrid.hybrid_method"] }
+
+    [[tool.ordnung.class.overrides]]
+    name = "sqlalchemy"
+    match = { base = ["sqlalchemy.orm.DeclarativeBase", "sqlalchemy.orm.DeclarativeBaseNoMeta", "Base", "*.Base"] }
+    group-order = [
+        "docstring",
+        "dunder-variable",
+        "constant",
+        "field",
+        "nested-class",
+        "hybrids",
+        "classmethod",
+        "abstract-method",
+        "property",
+        "method",
+        "dunder-method",
+        "staticmethod",
+        "*",
+    ]
+    plain-assignments = "field"
+    ```
+
+??? example "`unittest`"
+
+    ```toml
+    [tool.ordnung.class.groups]
+    class-setup = { kind = ["method"], name = ["setUpClass", "tearDownClass", "setUpTestData", "addClassCleanup"] }
+    setup = { kind = ["method"], name = ["setup*", "teardown*", "setUp*", "tearDown*", "asyncSetUp", "asyncTearDown"] }
+
+    [[tool.ordnung.class.overrides]]
+    name = "unittest"
+    match = { base = ["unittest.TestCase", "unittest.IsolatedAsyncioTestCase", "django.test.TestCase", "django.test.SimpleTestCase", "django.test.TransactionTestCase"] }
+    group-order = ["docstring", "class-variable", "field", "class-setup", "setup", "test", "*"]
+    ```
+
 ## See also
 
 - [Presets](../presets.md): the order of every other class.
