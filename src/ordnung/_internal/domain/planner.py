@@ -6,7 +6,6 @@ import bisect
 import collections
 import dataclasses
 import enum
-import functools
 import graphlib
 import heapq
 from typing import TYPE_CHECKING
@@ -16,13 +15,13 @@ from ordnung._internal.domain.groups import APP, ENUM, IS_FIELD, LOGGER, InGroup
 from ordnung._internal.domain.member import Statement
 from ordnung._internal.domain.order import Sort
 from ordnung._internal.domain.rules import (
+    EnumHooksFirst,
+    KeepsOrderAmong,
+    NeverMovesUp,
     Reason,
     barriers,
-    enum_hooks_first,
     head_first,
-    keep_order_of,
     needed_at_import,
-    stays_below,
 )
 
 if TYPE_CHECKING:
@@ -36,6 +35,11 @@ if TYPE_CHECKING:
 
 
 type _Key = tuple[int, int, str, int]
+_IMPORTS = Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK)
+# a logger is made by its name alone: the order of calls is nothing to it
+_CALLS_AT_IMPORT = Calls() & ~InGroup(LOGGER)
+# a logger only names itself after the module, and an app finds its files by the name: neither imports the module
+_GIVEN_MODULE_NAME = PassesModuleName() & ~InGroup(LOGGER, APP)
 
 
 class Scope(enum.Enum):
@@ -99,20 +103,18 @@ class Planner:
 
     def plan(self, body: Body) -> Plan:
         """The plan of a body, its classes and the members that need each other at import kept apart."""
-        shared: tuple[Rule, ...] = (
+        safety: tuple[Rule, ...] = (
             head_first,
             needed_at_import,
             barriers,
-            functools.partial(keep_order_of, Reason.IMPORT_ORDER, Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK)),
-            functools.partial(keep_order_of, Reason.REGISTRATION_ORDER, self.registers),
-            # a logger is made by its name alone: the module, or the order of calls, is nothing to it; an app takes
-            # the name to find its files, and may read what the calls above it made
-            functools.partial(keep_order_of, Reason.CALL_ORDER, Calls() & ~InGroup(LOGGER)),
-            functools.partial(stays_below, Reason.OWN_MODULE, PassesModuleName() & ~InGroup(LOGGER, APP)),
+            KeepsOrderAmong(_IMPORTS, Reason.IMPORT_ORDER),
+            KeepsOrderAmong(self.registers, Reason.REGISTRATION_ORDER),
+            KeepsOrderAmong(_CALLS_AT_IMPORT, Reason.CALL_ORDER),
+            NeverMovesUp(_GIVEN_MODULE_NAME, Reason.OWN_MODULE),
         )
 
         if body.owner is None:
-            return _plan_of(body, self.module_order, shared, order_name=None)
+            return _plan_of(body, self.module_order, safety, order_name=None)
 
         class_order = self.class_orders.order_for(body.owner.member)
 
@@ -127,9 +129,9 @@ class Planner:
             body = dataclasses.replace(body, parts=tuple(parts))
 
         rules: tuple[Rule, ...] = (
-            *shared,
-            functools.partial(keep_order_of, Reason.FIELD_ORDER, IS_FIELD),
-            functools.partial(enum_hooks_first, IS_FIELD),
+            *safety,
+            KeepsOrderAmong(IS_FIELD, Reason.FIELD_ORDER),
+            EnumHooksFirst(IS_FIELD),
         )
         return _plan_of(body, class_order.order, rules, order_name=class_order.name)
 

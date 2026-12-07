@@ -52,7 +52,6 @@ if TYPE_CHECKING:
 
     from ordnung._internal.config.schema import ClassOrderTable, OverrideTable, SettingsTable
     from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.member import Visibility
     from ordnung._internal.domain.order import Place
 
 
@@ -183,7 +182,7 @@ class _OrderNames:
         if name.startswith(NAME_SLOT):
             return UserGroup(name=name, fits=Named(slot), sort=sort) if slot else None
         if group is not None:
-            return UserGroup(name=name, fits=_group_filter(group, self.builtin), sort=group.sort or sort)
+            return UserGroup(name=name, fits=_filter_of(group, self.builtin), sort=group.sort or sort)
         return self.builtin.get(name)
 
     def _check_below(self, name: str, place: Place, *, nest: BuiltinGroup | None) -> None:
@@ -310,31 +309,26 @@ def _names_in(order: Sequence[str | NestedOrderTable]) -> Iterator[str]:
             yield entry
 
 
-def _filter_of(  # noqa: PLR0913, WPS211 - a parameter for each filter of the config
-    *,
-    builtin: Mapping[str, BuiltinGroup],
-    kind: tuple[str, ...] = (),
-    name: tuple[str, ...] = (),
-    visibility: tuple[Visibility, ...] = (),
-    decorator: tuple[str, ...] = (),
-    base: tuple[str, ...] = (),
-    annotation: tuple[str, ...] = (),
-    value: tuple[str, ...] = (),
-    is_async: bool | None = None,
-) -> Condition:
-    """The condition of the filters set, all of them; with none set, every member fits.
+def _filter_of(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Condition:
+    """The condition of the filters a group sets, all of them; with none set, every member fits.
 
     The names of `kind` are looked up in `builtin`, and fit nothing when none of them is there.
     """
-    globs = ((name, Named), (decorator, DecoratedBy), (base, Inherits), (annotation, Annotated), (value, Assigned))
+    globs = (
+        (group.name, Named),
+        (group.decorator, DecoratedBy),
+        (group.base, Inherits),
+        (group.annotation, Annotated),
+        (group.value, Assigned),
+    )
     filters: list[Condition] = [make(*patterns) for patterns, make in globs if patterns]
 
-    if kind:
-        filters.append(InGroup(*(builtin[each] for each in kind if each in builtin)))
-    if visibility:
-        filters.append(Visible(*visibility))
-    if is_async is not None:
-        filters.append(IsAsync() if is_async else ~IsAsync())
+    if group.kind:
+        filters.append(InGroup(*(builtin[kind] for kind in group.kind if kind in builtin)))
+    if group.visibility:
+        filters.append(Visible(*group.visibility))
+    if group.is_async is not None:
+        filters.append(IsAsync() if group.is_async else ~IsAsync())
 
     if not filters:
         return Anything()
@@ -423,12 +417,10 @@ def _class_order_of(
     if unknown is not None:
         raise ConfigMistake(key=f"{key}.match", reason=f"no group of a module `{unknown}`")
 
+    match = class_order.match
     fits = _filter_of(
-        builtin=module_builtin,
-        kind=class_order.match.kind,
-        name=class_order.match.name,
-        base=class_order.match.base,
-        decorator=class_order.match.decorator,
+        GroupTable(kind=match.kind, name=match.name, base=match.base, decorator=match.decorator),
+        module_builtin,
     )
 
     return fits, ClassOrder(
@@ -490,20 +482,6 @@ def _group_mistake(name: str, group: GroupTable, *, scope: _Scope) -> str | None
     if group.sort not in {None, Sort.SOURCE} and _FIELD in group.kind:
         return "fields keep their order: a group of them sorts by the source"
     return None
-
-
-def _group_filter(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Condition:
-    return _filter_of(
-        builtin=builtin,
-        kind=group.kind,
-        name=group.name,
-        visibility=group.visibility,
-        decorator=group.decorator,
-        base=group.base,
-        annotation=group.annotation,
-        value=group.value,
-        is_async=group.is_async,
-    )
 
 
 def _laid_over(table: SettingsTable, override: OverrideTable) -> SettingsTable:

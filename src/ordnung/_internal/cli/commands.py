@@ -28,7 +28,7 @@ from ordnung._internal.cli.report import (
 from ordnung._internal.config.documents import ConfigError
 from ordnung._internal.config.files import ConfigFiles
 from ordnung._internal.core.reorder import reorder
-from ordnung._internal.outside.cache import Cache
+from ordnung._internal.outside.cache import Cache, NoCache
 from ordnung._internal.outside.formatters import (
     FormatterName,
     FormatterNotFoundError,
@@ -329,7 +329,7 @@ def _shown_instead(
         click.echo(
             "".join(
                 f"{_shown(path)}\n"
-                for path in Run(config_files, formatter=None, cache=None).files(_selection_of(options))
+                for path in Run(config_files, formatter=None, cache=NoCache()).files(_selection_of(options))
             ),
             nl=False,
         )
@@ -340,7 +340,9 @@ def _shown_instead(
 
 def _reordered_files(options: _Common, config_files: ConfigFiles) -> tuple[list[ReorderedFile], int]:
     """The files read and reordered, each by its own config, and how many of them could not be."""
-    run = Run(config_files, formatter=options.formatter, cache=Cache(ordnung.__version__) if options.cache else None)
+    run = Run(
+        config_files, formatter=options.formatter, cache=Cache(ordnung.__version__) if options.cache else NoCache()
+    )
     if options.stdin_filename is None:
         sources = [(path, path.read_bytes()) for path in run.files(_selection_of(options))]
     else:

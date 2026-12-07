@@ -5,8 +5,8 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING
 
-import libcst.helpers  # noqa: WPS301 - it names libcst too
-import libcst.matchers  # noqa: WPS301 - a submodule of libcst, named in full
+import libcst.helpers
+import libcst.matchers
 
 from ordnung._internal.domain.member import Member, Statement
 

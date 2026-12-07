@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import bisect
 import dataclasses
-import operator
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
-import libcst.metadata  # noqa: WPS301 - it names libcst too
+import libcst.metadata
 
 from ordnung._internal.domain.body import Body, Owner, Part
 from ordnung._internal.source import names
 from ordnung._internal.source.members import MemberReader, bound_names
+from ordnung._internal.source.places import Places
 from ordnung._internal.source.units import Unit, cut, join
 
 if TYPE_CHECKING:
@@ -22,8 +21,6 @@ if TYPE_CHECKING:
 
     from ordnung._internal.domain.member import Member
     from ordnung._internal.source.units import Section, SectionComments
-
-type _Place = tuple[int, int]  # a line from 1 and a column from 0
 
 _PRAGMA_SKIP = re.compile(r"#\s*ordnung:\s*skip\s*$")
 _PRAGMA_SKIP_FILE = re.compile(rb"^\s*#\s*ordnung:\s*skip-file\s*$", re.MULTILINE)
@@ -142,8 +139,7 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         self._eager_annotations = not target_version.lazy_annotations
 
         self._classes: list[str] = []  # the names of the classes the visit is in, outermost first
-        # each annotation read, where it is, and what it annotates: an assignment, or a function
-        self._annotations: list[tuple[_Place, _Place, libcst.AnnAssign | libcst.FunctionDef]] = []
+        self._places = Places(self._range_of)
 
     @override
     def visit_ImportFrom(self, node: libcst.ImportFrom) -> bool:
@@ -157,7 +153,7 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
 
     @override
     def visit_AnnAssign(self, node: libcst.AnnAssign) -> bool:
-        self._annotated(node.annotation, node)
+        self._places.note_annotation(node.annotation, node)
         return True
 
     @override
@@ -167,9 +163,9 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         star += [] if signature.star_kwarg is None else [signature.star_kwarg]
         for parameter in (*signature.posonly_params, *signature.params, *star, *signature.kwonly_params):
             if parameter.annotation is not None:
-                self._annotated(parameter.annotation, node)
+                self._places.note_annotation(parameter.annotation, node)
         if node.returns is not None:
-            self._annotated(node.returns, node)
+            self._places.note_annotation(node.returns, node)
         return True
 
     @override
@@ -218,8 +214,7 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         needs = names.needs(
             units,
             scope,
-            range_of=self._range_of,
-            annotation_of=self._annotation_of,
+            places=self._places,
             eager_annotations=self._eager_annotations,
             registers=lambda function: self._registers(reader.read(function)),
         )
@@ -227,7 +222,7 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         # shortcut: a method reads a member by `self` or `cls` as written, or by the name of its class
         class_name = None if owner is None else owner.name.rpartition(".")[2]
         owners = frozenset[str]() if class_name is None else frozenset(("self", "cls", class_name))
-        reads = names.reads(units, scope, range_of=self._range_of, owners=owners)
+        reads = names.reads(units, scope, places=self._places, owners=owners)
 
         parts = tuple(self._part(units, index, reader) for index in range(len(units)))
         body = Body(owner=owner, parts=parts, needs=frozenset(needs), reads=frozenset(reads))
@@ -250,22 +245,6 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
             member_names=member_names,
             assignments_are_fields=False,
         )
-
-    def _annotated(self, annotation: libcst.Annotation, owner: libcst.AnnAssign | libcst.FunctionDef) -> None:
-        code_range = self._range_of(annotation)
-        start = (code_range.start.line, code_range.start.column)
-        end = (code_range.end.line, code_range.end.column)
-        bisect.insort(self._annotations, (start, end, owner), key=operator.itemgetter(0))
-
-    def _annotation_of(self, node: libcst.CSTNode) -> libcst.AnnAssign | libcst.FunctionDef | None:
-        """What the annotation a node is in annotates; `None` for a node in no annotation read."""
-        code_range = self._range_of(node)
-        start = (code_range.start.line, code_range.start.column)
-        position = bisect.bisect_right(self._annotations, start, key=operator.itemgetter(0)) - 1
-        if position < 0:  # pragma: no cover  # asked of a node in an annotation, which the visit read before
-            return None
-        _, end, owner = self._annotations[position]
-        return owner if (code_range.end.line, code_range.end.column) <= end else None
 
     def _qualified_names(self, node: libcst.CSTNode) -> Collection[libcst.metadata.QualifiedName]:
         # the scope asked for the few nodes read, as `QualifiedNameProvider` would for each node of the module
@@ -318,12 +297,13 @@ class _Writer(libcst.CSTTransformer):
 
         start = 0
         updated: list[Unit | Section] = []
-        for unit in units:
-            if isinstance(unit, Unit):
-                size = len(unit.statements)
-                unit = dataclasses.replace(unit, statements=tuple(statements[start : start + size]))  # noqa: PLW2901
+        for part in units:
+            if isinstance(part, Unit):
+                size = len(part.statements)
+                updated.append(dataclasses.replace(part, statements=tuple(statements[start : start + size])))
                 start += size
-            updated.append(unit)
+            else:
+                updated.append(part)
 
         return join(updated, order)
 

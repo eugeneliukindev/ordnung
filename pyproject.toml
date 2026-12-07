@@ -123,6 +123,7 @@ DEP002 = ["black", "ruff"]  # each run as a process: black never imported, ruff 
 select = ["WPS", "E99"]
 ignore = [
     "WPS111",
+    "WPS301",  # a submodule is imported by its full name, as libcst.metadata, and called by it
     "WPS410",
     "WPS501",
 ]

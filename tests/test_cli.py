@@ -328,8 +328,7 @@ def test_version_names_installed_version() -> None:
     assert result.stdout.startswith("ordnung 0.")
 
 
-@pytest.mark.usefixtures("project")
-def test_file_in_order_is_not_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_file_in_order_is_not_read_again(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _run("check")
     read: list[bytes] = []
 
@@ -341,7 +340,7 @@ def test_file_in_order_is_not_read_again(monkeypatch: pytest.MonkeyPatch) -> Non
 
     result = _run("check")
 
-    assert (result.exit_code, read) == (1, [OUT_OF_ORDER.encode()])
+    assert (result.exit_code, read) == (1, [(project / "app.py").read_bytes()])
 
 
 def test_no_cache_writes_no_cache(project: Path) -> None:

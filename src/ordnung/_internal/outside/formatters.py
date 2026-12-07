@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
-import importlib.util  # noqa: WPS301 - it names importlib too
+import importlib.util
 import shutil
 import subprocess
 import sys

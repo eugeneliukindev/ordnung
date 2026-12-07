@@ -1,8 +1,9 @@
-"""What ordnung found in order before, kept under the root of each config: a file in order is not read again."""
+"""The files ordnung found in order on an earlier run, kept on disk: such a file, unchanged, is not read again."""
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 from typing import TYPE_CHECKING
 
 import msgspec
@@ -14,32 +15,41 @@ _DIRECTORY = ".ordnung_cache"
 _IGNORE_ALL = "# made by ordnung, which reads it again on the next run\n*\n"
 
 
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class FileState:
+    """A file as a run sees it: where it is, and a digest of its source and of the settings it is read by."""
+
+    root: Path  # of its config: the cache lives there
+    path: Path
+    digest: str
+
+
 class Cache:
-    """The files found in order, each by the fingerprint it had then.
+    """The files found in order, each by the digest it had then.
 
     The entries of a root live in `.ordnung_cache/<version>/in-order.json` under it, beside a `.gitignore` that keeps
-    the directory out of git. A file whose fingerprint changed since is read again.
+    the directory out of git.
     """
 
-    __slots__ = ("_entries", "_remembered", "_version")
+    __slots__ = ("_digests", "_remembered", "_version")
 
     def __init__(self, version: str) -> None:
-        """Take the version of ordnung: the entries of another version are not read."""
+        """Take the version of ordnung: what another version found is not trusted."""
         self._version = version
-        self._entries: dict[Path, dict[str, str]] = {}  # by root: the fingerprint of each file, by its path from it
+        self._digests: dict[Path, dict[str, str]] = {}  # by root: the digest of each file in order, by its path
         self._remembered: set[Path] = set()
 
-    def holds(self, root: Path, path: Path, fingerprint: str) -> bool:
-        """Whether the file was in order when it had this fingerprint."""
-        return self._of(root).get(_key(root, path)) == fingerprint
+    def knows_in_order(self, state: FileState) -> bool:
+        """Whether the file was in order when it was as it is now."""
+        return self._digests_of(state.root).get(_key(state)) == state.digest
 
-    def remember(self, root: Path, path: Path, fingerprint: str) -> None:
-        """Note the file as in order with this fingerprint; `save` writes it."""
-        self._of(root)[_key(root, path)] = fingerprint
-        self._remembered.add(root)
+    def remember_in_order(self, state: FileState) -> None:
+        """Note the file as in order as it is now; `save` writes it."""
+        self._digests_of(state.root)[_key(state)] = state.digest
+        self._remembered.add(state.root)
 
     def save(self) -> None:
-        """Write the entries of each root a file was remembered under; a directory that cannot be written is left."""
+        """Write what was remembered under each root; a root that cannot be written is left as it was."""
         for root in self._remembered:
             with contextlib.suppress(OSError):  # a cache is a shortcut: a run goes on without one
                 self._write(root)
@@ -48,17 +58,33 @@ class Cache:
         directory = root / _DIRECTORY
         (directory / self._version).mkdir(parents=True, exist_ok=True)
         (directory / ".gitignore").write_text(_IGNORE_ALL, encoding="utf-8")
-        (directory / self._version / "in-order.json").write_bytes(msgspec.json.encode(self._entries[root]))
+        (directory / self._version / "in-order.json").write_bytes(msgspec.json.encode(self._digests[root]))
 
-    def _of(self, root: Path) -> dict[str, str]:
-        if root not in self._entries:
-            entries = root / _DIRECTORY / self._version / "in-order.json"
+    def _digests_of(self, root: Path) -> dict[str, str]:
+        if root not in self._digests:
+            stored = root / _DIRECTORY / self._version / "in-order.json"
             try:
-                self._entries[root] = msgspec.json.decode(entries.read_bytes(), type=dict[str, str])
+                self._digests[root] = msgspec.json.decode(stored.read_bytes(), type=dict[str, str])
             except (OSError, msgspec.DecodeError):  # none yet, or not one ordnung wrote: read every file again
-                self._entries[root] = {}
-        return self._entries[root]
+                self._digests[root] = {}
+        return self._digests[root]
 
 
-def _key(root: Path, path: Path) -> str:
-    return path.absolute().relative_to(root.absolute(), walk_up=True).as_posix()
+class NoCache:
+    """A cache that knows no file: each file is read, and nothing is written."""
+
+    __slots__ = ()
+
+    def knows_in_order(self, _state: FileState) -> bool:
+        """No file is known."""
+        return False
+
+    def remember_in_order(self, _state: FileState) -> None:
+        """Nothing is remembered."""
+
+    def save(self) -> None:
+        """Nothing is written."""
+
+
+def _key(state: FileState) -> str:
+    return state.path.absolute().relative_to(state.root.absolute(), walk_up=True).as_posix()

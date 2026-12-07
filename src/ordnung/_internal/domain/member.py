@@ -63,11 +63,11 @@ class Member:
         """The visibility of the name; a member with no name is public."""
         name = self.name
 
-        if name.startswith("__") and name.endswith("__") and len(name) > 4:  # noqa: PLR2004  # past the underscores
+        if name.startswith("__") and name.endswith("__") and name[2:-2]:  # something between the underscores
             return Visibility.DUNDER
         if name.startswith("__"):
             return Visibility.MANGLED
-        if name.startswith("_") and name.endswith("_") and len(name) > 2:  # noqa: PLR2004  # past the underscores
+        if name.startswith("_") and name.endswith("_") and name[1:-1]:
             return Visibility.SUNDER
         if name.startswith("_"):
             return Visibility.PRIVATE

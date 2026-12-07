@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from ordnung._internal.domain.body import Body
     from ordnung._internal.domain.conditions import Condition
+    from ordnung._internal.domain.member import Member
 
 type Rule = Callable[[Body], Iterable[Constraint]]  # its constraints over a body, each pointing forward
 
@@ -44,6 +45,53 @@ class Constraint:
     reason: Reason
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class KeepsOrderAmong:
+    """The members that fit a condition, such as the fields, keep the order they have among themselves."""
+
+    members: Condition
+    reason: Reason
+
+    def __call__(self, body: Body) -> Iterator[Constraint]:
+        """Each member that fits before the next that fits."""
+        chain = [index for index, part in enumerate(body.parts) if _fits(self.members, part.member)]
+        return (Constraint(before, after, self.reason) for before, after in itertools.pairwise(chain))
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class NeverMovesUp:
+    """A member that fits a condition never moves up: all that is above it stays above it."""
+
+    members: Condition
+    reason: Reason
+
+    def __call__(self, body: Body) -> Iterator[Constraint]:
+        """Each part above a member that fits before it."""
+        for index, part in enumerate(body.parts):
+            if _fits(self.members, part.member):
+                yield from (Constraint(earlier, index, self.reason) for earlier in range(index))
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class EnumHooksFirst:
+    """What an Enum reads as it makes its members goes before each member below it.
+
+    `auto()` calls `_generate_next_value_` by no name, and `_ignore_` set after a name it lists is an error.
+    """
+
+    members: Condition  # the members of the Enum, as against its other parts
+
+    def __call__(self, body: Body) -> Iterator[Constraint]:
+        """Each hook before each member below it."""
+        for index, part in enumerate(body.parts):
+            if part.member is not None and part.member.name in _ENUM_HOOKS:
+                yield from (
+                    Constraint(index, later, Reason.ENUM_HOOKS)
+                    for later, other in enumerate(body.parts)
+                    if later > index and _fits(self.members, other.member)
+                )
+
+
 def head_first(body: Body) -> Iterator[Constraint]:
     """The docstring and the imports of `__future__` before every part after them."""
     for index, part in enumerate(body.parts):
@@ -70,28 +118,6 @@ def barriers(body: Body) -> Iterator[Constraint]:
         yield from (Constraint(barrier, index, Reason.BARRIER) for index in range(barrier + 1, last + 1))
 
 
-def stays_below(reason: Reason, fits: Condition, body: Body) -> Iterator[Constraint]:
-    """Each part above a part that fits a condition stays above it: what fits never moves up."""
-    for index, part in enumerate(body.parts):
-        if part.member is not None and fits.fits(part.member):
-            yield from (Constraint(earlier, index, reason) for earlier in range(index))
-
-
-def keep_order_of(reason: Reason, fits: Condition, body: Body) -> Iterator[Constraint]:
-    """The parts that fit a condition, such as fields, in the order they have: each before the next that fits."""
-    chain = [index for index, part in enumerate(body.parts) if part.member is not None and fits.fits(part.member)]
-    return (Constraint(before, after, reason) for before, after in itertools.pairwise(chain))
-
-
-def enum_hooks_first(is_member: Condition, body: Body) -> Iterator[Constraint]:
-    """What an Enum reads as it makes its members, before each member below it.
-
-    `auto()` calls `_generate_next_value_` by no name, and `_ignore_` set after a name it lists is an error.
-    """
-    for index, part in enumerate(body.parts):
-        if part.member is not None and part.member.name in _ENUM_HOOKS:
-            yield from (
-                Constraint(index, later, Reason.ENUM_HOOKS)
-                for later, other in enumerate(body.parts)
-                if later > index and other.member is not None and is_member.fits(other.member)
-            )
+def _fits(condition: Condition, member: Member | None) -> bool:
+    """Whether a part is a member that fits; a barrier fits nothing."""
+    return member is not None and condition.fits(member)
