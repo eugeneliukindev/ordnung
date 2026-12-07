@@ -144,13 +144,14 @@ per-file-ignores = [
     "src/ordnung/_internal/domain/planner.py: WPS201, WPS202",  # the plan and the sort it rests on
     "src/ordnung/_internal/source/file.py: WPS201, WPS202",  # the reader and the writer of a file
     "src/ordnung/_internal/cli/commands.py: WPS201, WPS202",  # the commands and the steps they share
+    "src/ordnung/_internal/cli/files.py: WPS201",  # the run of a command: the config, the files, the cache, the output
     "src/ordnung/_internal/app/run.py: WPS201",  # the run, where the parts of ordnung meet
     # the orders of the presets, written out as the user writes them
     "src/ordnung/_internal/config/presets.py: WPS226",
     "src/ordnung/_internal/config/schema.py: WPS202",  # the tables of the config, and how the user writes them
     "src/ordnung/_internal/config/files.py: WPS202",  # each step of finding a config and reading its TOML
     "src/ordnung/_internal/config/builder.py: WPS201, WPS202",  # it turns each table into the object of the domain it stands for
-    "src/ordnung/_internal/cli/report.py: WPS202",  # each format, and the words of each reason
+    "src/ordnung/_internal/cli/report.py: WPS201, WPS202",  # what every command prints, in each format
     # a rule for each kind of statement that moves or goes with another
     "src/ordnung/_internal/source/code_parts.py: WPS202",
 ]

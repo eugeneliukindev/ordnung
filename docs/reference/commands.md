@@ -5,12 +5,12 @@ The commands are in [Use](../getting-started.md). Their options:
 | Option | Of | What it does |
 | --- | --- | --- |
 | `--fix` | check | reorders the files |
-| `--diff` | check | prints what `--fix` would change |
+| `--diff` | check | prints what `--fix` would change, and changes nothing, even beside `--fix` |
 | `--exit-non-zero-on-fix` | check | exits with 1 when `--fix` changed a file |
 | `--output-format full\|concise\|github\|json` | check | how to print the violations; `full` by default |
 | `--statistics` | check | the count of the violations of each code |
 | `--check` | format | changes nothing; exits with 1 when a file would change |
-| `--diff` | format | prints the diff, changes nothing; exits with 1 when a file would change |
+| `--diff` | format | prints the diff, changes nothing, even beside `--check`; exits with 1 when a file would change |
 | `PATHS` | both | the files and directories to read; `.` when none is given |
 | `--config PATH` | both | takes this file of the config for every file, in place of the nearest one |
 | `--formatter none\|ruff\|black` | both | puts each file ordnung changed through this formatter, in place of `formatter` of the config |
