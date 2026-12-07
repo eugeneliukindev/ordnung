@@ -134,14 +134,6 @@ class Planner:
         return _plan_of(body, class_order.order, rules, order_name=class_order.name)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class _Ranked:
-    """A member that may move, with the place its group gives it."""
-
-    member: Member
-    rank: Rank
-
-
 def topological_order(  # noqa: WPS210 - the sort and the heap of what is free, side by side
     ranks: Sequence[_Ranked | None],
     constraints: Sequence[Constraint],
@@ -193,6 +185,14 @@ def longest_increasing(sequence: Sequence[int]) -> set[int]:
         cursor = previous[cursor]
 
     return kept
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Ranked:
+    """A member that may move, with the place its group gives it."""
+
+    member: Member
+    rank: Rank
 
 
 def _plan_of(body: Body, order: Order, rules: Sequence[Rule], *, order_name: str | None) -> Plan:

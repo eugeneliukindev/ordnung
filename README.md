@@ -200,7 +200,7 @@ ordnung groups app.py    # the group of each member, and what keeps it in place
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/eugeneliukindev/ordnung
-    rev: v0.1.1
+    rev: v0.2.0
     hooks:
       - id: ordnung-format    # or ordnung-check, which only reports
 ```

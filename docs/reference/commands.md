@@ -22,6 +22,10 @@ The commands are in [Use](../getting-started.md). Their options:
 | `--show-files` | both | lists the files the command would read, and stops |
 | `-q`, `--quiet` | both | prints the violations and the diffs alone |
 | `-v`, `--verbose` | both | prints each file as it is read |
+| `--no-cache` | both | reads every file, also those found in order before |
+
+ordnung remembers the files it found in order in `.ordnung_cache`, in the directory of the config, and does not read
+them again until they or their settings change. The directory holds a `.gitignore` of its own, so git leaves it out.
 
 | Exit code | When |
 | --- | --- |

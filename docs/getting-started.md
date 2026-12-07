@@ -37,7 +37,7 @@ group-order = ["field", "property", "method", "*"]
 ```yaml
 repos:
   - repo: https://github.com/eugeneliukindev/ordnung
-    rev: v0.1.1
+    rev: v0.2.0
     hooks:
       - id: ordnung-format    # or ordnung-check, which only reports; add `args: [--fix]` to reorder too
 ```

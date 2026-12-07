@@ -28,6 +28,7 @@ from ordnung._internal.cli.report import (
 from ordnung._internal.config.documents import ConfigError
 from ordnung._internal.config.files import ConfigFiles
 from ordnung._internal.core.reorder import reorder
+from ordnung._internal.outside.cache import Cache
 from ordnung._internal.outside.formatters import (
     FormatterName,
     FormatterNotFoundError,
@@ -50,6 +51,16 @@ class _RunError(click.ClickException):
     exit_code = _ERROR
 
 
+def main() -> None:
+    """Run the command line; the one place a bug of ordnung is reported, with exit code 2."""
+    try:
+        commands()
+    except Exception:  # noqa: BLE001 - every bug ends here, reported
+        click.echo(traceback.format_exc(), err=True)
+        click.echo(f"ordnung crashed: this is a bug of ordnung, please report it at {_ISSUES}", err=True)
+        sys.exit(_ERROR)
+
+
 class _Commands(click.Group):
     """The commands of ordnung: a config ordnung cannot take stops any of them, with exit code 2."""
 
@@ -59,33 +70,6 @@ class _Commands(click.Group):
             return super().invoke(ctx)
         except (ConfigError, FormatterNotFoundError) as error:
             raise _RunError(str(error)) from error
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class _Common:
-    """The options of both `check` and `format`."""
-
-    paths: tuple[Path, ...]
-    exclude: tuple[str, ...]
-    extend_exclude: tuple[str, ...]
-    force_exclude: bool
-
-    stdin_filename: Path | None
-    config: Path | None
-    formatter: FormatterName | None  # in place of the formatter of the config
-
-    quiet: bool
-    verbose: bool
-
-
-def main() -> None:
-    """Run the command line; the one place a bug of ordnung is reported, with exit code 2."""
-    try:
-        commands()
-    except Exception:  # noqa: BLE001 - every bug ends here, reported
-        click.echo(traceback.format_exc(), err=True)
-        click.echo(f"ordnung crashed: this is a bug of ordnung, please report it at {_ISSUES}", err=True)
-        sys.exit(_ERROR)
 
 
 @click.group(cls=_Commands, context_settings={"help_option_names": ["-h", "--help"]})
@@ -123,6 +107,7 @@ def _common_options[**P, R](command: Callable[P, R]) -> Callable[P, R]:
         click.option("--show-files", is_flag=True, help="List the files the command would read, and stop."),
         click.option("-q", "--quiet", is_flag=True, help="Print the violations and the diffs alone."),
         click.option("-v", "--verbose", is_flag=True, help="Print each file as it is read."),
+        click.option("--no-cache", is_flag=True, help="Read every file, also those found in order before."),
     )
 
     for option in reversed(options):
@@ -155,6 +140,7 @@ def check(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a pa
     show_files: bool,
     quiet: bool,
     verbose: bool,
+    no_cache: bool,
     fix: bool,
     diff: bool,
     exit_non_zero_on_fix: bool,
@@ -172,6 +158,7 @@ def check(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a pa
         formatter=formatter,
         quiet=quiet,
         verbose=verbose,
+        cache=not no_cache,
     )
 
     config_files = ConfigFiles(config)
@@ -221,6 +208,7 @@ def format_(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a 
     show_files: bool,
     quiet: bool,
     verbose: bool,
+    no_cache: bool,
     check_only: bool,
     diff: bool,
 ) -> None:
@@ -235,6 +223,7 @@ def format_(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a 
         formatter=formatter,
         quiet=quiet,
         verbose=verbose,
+        cache=not no_cache,
     )
 
     config_files = ConfigFiles(config)
@@ -302,6 +291,24 @@ def version() -> None:
     click.echo(f"ordnung {ordnung.__version__}")
 
 
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class _Common:
+    """The options of both `check` and `format`."""
+
+    paths: tuple[Path, ...]
+    exclude: tuple[str, ...]
+    extend_exclude: tuple[str, ...]
+    force_exclude: bool
+
+    stdin_filename: Path | None
+    config: Path | None
+    formatter: FormatterName | None  # in place of the formatter of the config
+
+    quiet: bool
+    verbose: bool
+    cache: bool  # whether a file found in order before is left unread
+
+
 def _shown_instead(
     options: _Common,
     config_files: ConfigFiles,
@@ -320,7 +327,10 @@ def _shown_instead(
 
     if show_files:
         click.echo(
-            "".join(f"{_shown(path)}\n" for path in Run(config_files, formatter=None).files(_selection_of(options))),
+            "".join(
+                f"{_shown(path)}\n"
+                for path in Run(config_files, formatter=None, cache=None).files(_selection_of(options))
+            ),
             nl=False,
         )
         return True
@@ -330,7 +340,7 @@ def _shown_instead(
 
 def _reordered_files(options: _Common, config_files: ConfigFiles) -> tuple[list[ReorderedFile], int]:
     """The files read and reordered, each by its own config, and how many of them could not be."""
-    run = Run(config_files, formatter=options.formatter)
+    run = Run(config_files, formatter=options.formatter, cache=Cache(ordnung.__version__) if options.cache else None)
     if options.stdin_filename is None:
         sources = [(path, path.read_bytes()) for path in run.files(_selection_of(options))]
     else:

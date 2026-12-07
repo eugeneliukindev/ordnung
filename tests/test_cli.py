@@ -10,9 +10,13 @@ from click.testing import CliRunner, Result
 
 from ordnung._internal.app import run
 from ordnung._internal.cli import commands
+from ordnung._internal.core.reorder import reorder
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from ordnung._internal.core.results import Reordered
+    from ordnung._internal.core.settings import Settings
 
 OUT_OF_ORDER = "def run():\n    pass\n\n\nLIMIT = 1\n"
 IN_ORDER = "LIMIT = 1\n\n\ndef run():\n    pass\n"
@@ -322,6 +326,41 @@ def test_version_names_installed_version() -> None:
     result = _run("version")
 
     assert result.stdout.startswith("ordnung 0.")
+
+
+@pytest.mark.usefixtures("project")
+def test_file_in_order_is_not_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    _run("check")
+    read: list[bytes] = []
+
+    def counted(source: bytes, settings: Settings) -> Reordered:
+        read.append(source)
+        return reorder(source, settings)
+
+    monkeypatch.setattr(run, "reorder", counted)
+
+    result = _run("check")
+
+    assert (result.exit_code, read) == (1, [OUT_OF_ORDER.encode()])
+
+
+def test_no_cache_writes_no_cache(project: Path) -> None:
+    _run("check", "--no-cache")
+
+    assert not (project / ".ordnung_cache").exists()
+
+
+def test_broken_cache_is_written_again(project: Path) -> None:
+    _run("check")
+    entries = next((project / ".ordnung_cache").rglob("in-order.json"))
+    entries.write_text("not json")
+
+    _run("check")
+
+    assert (list(json.loads(entries.read_text())), (project / ".ordnung_cache" / ".gitignore").exists()) == (
+        ["clean.py"],
+        True,
+    )
 
 
 def test_bug_is_reported_with_exit_code_2(

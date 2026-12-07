@@ -26,7 +26,7 @@ Each place of `ordnung` follows one rule:
 | contracts before what fulfills them | protocols, abstract classes | abstract methods |
 | the words of the domain before what acts | exceptions, enums, typed dicts, named tuples | |
 | what acts | classes, functions | properties, methods, special methods, static methods |
-| public before private | private classes and functions after the public ones of their group | private members at the end |
+| public before private | the private classes and functions after all the public ones | private members at the end |
 | the entry point last | `if __name__ == "__main__":` | |
 
 What a member needs as the module is imported still goes above it: see [What ordnung never moves](reference/safety.md).
@@ -183,7 +183,7 @@ What a member needs as the module is imported still goes above it: see [What ord
 | --- | --- | --- | --- |
 | The head of a module | docstring, `__future__`, `__all__`, imports | the same | the same |
 | The rest of a module | loggers, types, constants, variables; protocols and abstract classes; exceptions, enums, typed dicts and named tuples; classes, functions | as written | as `ordnung` |
-| Private classes and functions | after the public ones of their group | as written | as `ordnung` |
+| Private classes and functions | after all the public classes and functions | as written | as `ordnung` |
 | The data of a class | constants, class variables, fields | fields | `Meta`, nested classes, constants, fields |
 | How a class is made | `__init_subclass__`, `__new__`, `__init__`, ..., class methods | `__init__` and the like | `__new__`, `__init__`, `__post_init__`, `__str__`, `save`, `delete` |
 | What a class does | abstract methods, properties, methods, special methods, static methods | as written | properties, static methods, class methods, methods, special methods |
@@ -353,8 +353,8 @@ The default and our recommendation.
         "typed-dict",
         "named-tuple",
         "class",
-        "private-class",
         "function",
+        "private-class",
         "private-function",
         "*",
         "main-block",
@@ -439,8 +439,8 @@ The order flake8-class-attributes-order checks.
         "typed-dict",
         "named-tuple",
         "class",
-        "private-class",
         "function",
+        "private-class",
         "private-function",
         "*",
         "main-block",

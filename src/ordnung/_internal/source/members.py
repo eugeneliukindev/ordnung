@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 class MemberReader:
     """Reads the member of the members of one body."""
 
-    qualified_names: Callable[[libcst.CSTNode], Collection[QualifiedName]]  # of `QualifiedNameProvider`
+    qualified_names: Callable[[libcst.CSTNode], Collection[QualifiedName]]  # as the scope of a node tells them
     member_names: frozenset[str]  # the names the body defines
     assignments_are_fields: bool
 
@@ -170,9 +170,12 @@ def _is_main(test: libcst.BaseExpression) -> bool:
 
 
 def _holds_only_imports(statement: libcst.If | libcst.Try) -> bool:
-    """An `if` or a `try` of imports alone, such as an import of a backport, with a fallback assignment at most."""
+    """An `if` or a `try` of imports alone, such as an import of a backport, with a fallback assignment at most.
+
+    A `raise` counts too: an import of an extra that fails with an error of its own is an import all the same.
+    """
     smalls = list(_small_statements(statement))
-    allowed = libcst.Import | libcst.ImportFrom | libcst.Pass | libcst.Assign
+    allowed = libcst.Import | libcst.ImportFrom | libcst.Pass | libcst.Assign | libcst.Raise
     return all(isinstance(small, allowed) for small in smalls) and any(
         isinstance(small, libcst.Import | libcst.ImportFrom) for small in smalls
     )

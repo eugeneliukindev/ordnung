@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
+import operator
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
@@ -20,6 +22,8 @@ if TYPE_CHECKING:
 
     from ordnung._internal.domain.member import Member
     from ordnung._internal.source.units import Section, SectionComments
+
+type _Place = tuple[int, int]  # a line from 1 and a column from 0
 
 _PRAGMA_SKIP = re.compile(r"#\s*ordnung:\s*skip\s*$")
 _PRAGMA_SKIP_FILE = re.compile(rb"^\s*#\s*ordnung:\s*skip-file\s*$", re.MULTILINE)
@@ -94,7 +98,7 @@ class SourceFile:
 
         Raises `UnexpectedChangeError` when the module written holds more than its parts moved: a bug of ordnung.
         """
-        if self._module is None:
+        if self._module is None or all(list(order) == sorted(order) for order in orders):
             return self._source
 
         written = self._module.visit(_Writer(self._read, orders))
@@ -118,9 +122,7 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
     """Reads each body on the way out of it, so a class inside a body comes before the body."""
 
     METADATA_DEPENDENCIES: ClassVar[Collection[ProviderT]] = (  # noqa: WPS115 - the name libcst reads
-        libcst.metadata.QualifiedNameProvider,
         libcst.metadata.ScopeProvider,
-        libcst.metadata.ParentNodeProvider,
         libcst.metadata.PositionProvider,
     )
 
@@ -140,6 +142,8 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         self._eager_annotations = not target_version.lazy_annotations
 
         self._classes: list[str] = []  # the names of the classes the visit is in, outermost first
+        # each annotation read, where it is, and what it annotates: an assignment, or a function
+        self._annotations: list[tuple[_Place, _Place, libcst.AnnAssign | libcst.FunctionDef]] = []
 
     @override
     def visit_ImportFrom(self, node: libcst.ImportFrom) -> bool:
@@ -150,6 +154,23 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
             )
 
         return False
+
+    @override
+    def visit_AnnAssign(self, node: libcst.AnnAssign) -> bool:
+        self._annotated(node.annotation, node)
+        return True
+
+    @override
+    def visit_FunctionDef(self, node: libcst.FunctionDef) -> bool:
+        signature = node.params
+        star = [signature.star_arg] if isinstance(signature.star_arg, libcst.Param) else []
+        star += [] if signature.star_kwarg is None else [signature.star_kwarg]
+        for parameter in (*signature.posonly_params, *signature.params, *star, *signature.kwonly_params):
+            if parameter.annotation is not None:
+                self._annotated(parameter.annotation, node)
+        if node.returns is not None:
+            self._annotated(node.returns, node)
+        return True
 
     @override
     def visit_ClassDef(self, node: libcst.ClassDef) -> bool:
@@ -197,7 +218,8 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         needs = names.needs(
             units,
             scope,
-            parent_of=self._parent_of,
+            range_of=self._range_of,
+            annotation_of=self._annotation_of,
             eager_annotations=self._eager_annotations,
             registers=lambda function: self._registers(reader.read(function)),
         )
@@ -205,7 +227,7 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         # shortcut: a method reads a member by `self` or `cls` as written, or by the name of its class
         class_name = None if owner is None else owner.name.rpartition(".")[2]
         owners = frozenset[str]() if class_name is None else frozenset(("self", "cls", class_name))
-        reads = names.reads(units, scope, parent_of=self._parent_of, owners=owners)
+        reads = names.reads(units, scope, range_of=self._range_of, owners=owners)
 
         parts = tuple(self._part(units, index, reader) for index in range(len(units)))
         body = Body(owner=owner, parts=parts, needs=frozenset(needs), reads=frozenset(reads))
@@ -229,17 +251,35 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
             assignments_are_fields=False,
         )
 
-    def _parent_of(self, node: libcst.CSTNode) -> libcst.CSTNode | None:
-        return self.get_metadata(libcst.metadata.ParentNodeProvider, node, None)
+    def _annotated(self, annotation: libcst.Annotation, owner: libcst.AnnAssign | libcst.FunctionDef) -> None:
+        code_range = self._range_of(annotation)
+        start = (code_range.start.line, code_range.start.column)
+        end = (code_range.end.line, code_range.end.column)
+        bisect.insort(self._annotations, (start, end, owner), key=operator.itemgetter(0))
+
+    def _annotation_of(self, node: libcst.CSTNode) -> libcst.AnnAssign | libcst.FunctionDef | None:
+        """What the annotation a node is in annotates; `None` for a node in no annotation read."""
+        code_range = self._range_of(node)
+        start = (code_range.start.line, code_range.start.column)
+        position = bisect.bisect_right(self._annotations, start, key=operator.itemgetter(0)) - 1
+        if position < 0:  # pragma: no cover  # asked of a node in an annotation, which the visit read before
+            return None
+        _, end, owner = self._annotations[position]
+        return owner if (code_range.end.line, code_range.end.column) <= end else None
 
     def _qualified_names(self, node: libcst.CSTNode) -> Collection[libcst.metadata.QualifiedName]:
-        return self.get_metadata(libcst.metadata.QualifiedNameProvider, node, set())
+        # the scope asked for the few nodes read, as `QualifiedNameProvider` would for each node of the module
+        scope = self.get_metadata(libcst.metadata.ScopeProvider, node, None)
+        return set() if scope is None else scope.get_qualified_names_for(node)
 
     def _position_of(self, node: libcst.CSTNode) -> libcst.metadata.CodePosition:
+        return self._range_of(node).start
+
+    def _range_of(self, node: libcst.CSTNode) -> libcst.metadata.CodeRange:
         code_range = self.get_metadata(libcst.metadata.PositionProvider, node, None)
         if code_range is None:  # pragma: no cover  # libcst gives each node its place
             raise AssertionError(node)
-        return code_range.start
+        return code_range
 
 
 class _Writer(libcst.CSTTransformer):
@@ -264,7 +304,7 @@ class _Writer(libcst.CSTTransformer):
 
     @override
     def leave_Module(self, original_node: libcst.Module, updated_node: libcst.Module) -> libcst.Module:
-        if original_node not in self._orders:
+        if original_node not in self._orders:  # pragma: no cover  # a module of no body is not written
             return updated_node
         return updated_node.with_changes(body=self._ordered(original_node, updated_node.body))
 

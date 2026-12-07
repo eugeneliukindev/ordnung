@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import collections
 import enum
 from typing import TYPE_CHECKING
@@ -37,43 +38,12 @@ class TargetVersion(enum.StrEnum):
         return self not in {TargetVersion.PY312, TargetVersion.PY313}
 
 
-class _PartIndex:
-    """Which part of a body a node is in."""
-
-    __slots__ = ("_index_of", "_parent_of", "_statements")
-
-    def __init__(
-        self,
-        parts: Sequence[Unit | Section],
-        parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
-    ) -> None:
-        self._parent_of = parent_of
-
-        self._statements = [
-            (statement, index)
-            for index, part in enumerate(parts)
-            if isinstance(part, Unit)
-            for statement in part.statements
-        ]
-        self._index_of: dict[libcst.CSTNode, int] = dict(self._statements)
-
-    def statements(self) -> Iterable[tuple[libcst.BaseStatement, int]]:
-        """Each statement of a unit, with the index of its part."""
-        return self._statements
-
-    def part_of(self, node: libcst.CSTNode) -> int | None:
-        """The index of the part the node is in, or `None` for a node outside the units of the body."""
-        current: libcst.CSTNode | None = node
-        while current is not None and current not in self._index_of:
-            current = self._parent_of(current)
-        return None if current is None else self._index_of[current]
-
-
-def needs(  # noqa: WPS231 - each kind of read, decided in place
+def needs(  # noqa: PLR0913, WPS211, WPS231 - the body and how to read its nodes; each kind of read, decided in place
     parts: Sequence[Unit | Section],
     scope: libcst.metadata.Scope,
     *,
-    parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
+    range_of: Callable[[libcst.CSTNode], libcst.metadata.CodeRange],
+    annotation_of: Callable[[libcst.CSTNode], libcst.AnnAssign | libcst.FunctionDef | None],
     eager_annotations: bool,
     registers: Callable[[libcst.FunctionDef], bool],
 ) -> set[tuple[int, int]]:
@@ -84,8 +54,10 @@ def needs(  # noqa: WPS231 - each kind of read, decided in place
     functions read are needed then too, and so on. An annotation counts when Python evaluates it as it defines what
     it annotates (`eager_annotations`), when it annotates a field of a class, which a library may read as the class
     is made, or when it annotates a function whose decorator may read it as it registers the function (`registers`).
+    `annotation_of` tells what the annotation a node is in annotates: an assignment, or a function by a parameter or
+    its return.
     """
-    index = _PartIndex(parts, parent_of)
+    index = _PartIndex(parts, range_of)
     eager: dict[int, set[int]] = collections.defaultdict(set)
     lazy: dict[int, set[int]] = collections.defaultdict(set)
 
@@ -95,7 +67,7 @@ def needs(  # noqa: WPS231 - each kind of read, decided in place
             continue
         if not _runs_at_import(access, scope):
             lazy[user].add(definer)
-        elif not access.is_annotation or _counts_at_import(access, parent_of, eager_annotations, registers):
+        elif not access.is_annotation or _counts_at_import(access, annotation_of, eager_annotations, registers):
             eager[user].add(definer)
 
     # a class that calls a function of its own body as it is made runs that function at import
@@ -111,14 +83,14 @@ def reads(
     parts: Sequence[Unit | Section],
     scope: libcst.metadata.Scope,
     *,
-    parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
+    range_of: Callable[[libcst.CSTNode], libcst.metadata.CodeRange],
     owners: frozenset[str],
 ) -> set[tuple[int, int]]:
     """The pairs of indices of `parts`, each a unit and another that reads what it defines, at import or later.
 
     A unit reads a name the body defines, or an attribute of one of `owners`, such as `self.save` in a class.
     """
-    index = _PartIndex(parts, parent_of)
+    index = _PartIndex(parts, range_of)
     found = {
         (definer, user)
         for definer, access in _accesses(scope, index)
@@ -135,6 +107,44 @@ def reads(
         for node in libcst.matchers.findall(statement, owned)
         if (definer := definers.get(libcst.ensure_type(node, libcst.Attribute).attr.value, user)) != user
     }
+
+
+class _PartIndex:
+    """Which part of a body a node is in, by where the node is in the source."""
+
+    __slots__ = ("_range_of", "_spans", "_starts", "_statements")
+
+    def __init__(
+        self,
+        parts: Sequence[Unit | Section],
+        range_of: Callable[[libcst.CSTNode], libcst.metadata.CodeRange],
+    ) -> None:
+        self._range_of = range_of
+
+        self._statements = [
+            (statement, index)
+            for index, part in enumerate(parts)
+            if isinstance(part, Unit)
+            for statement in part.statements
+        ]
+        self._spans = sorted(
+            (_span(range_of(_first_line_of(statement)))[0], _span(range_of(statement))[1], index)
+            for statement, index in self._statements
+        )
+        self._starts = [start for start, _, _ in self._spans]
+
+    def statements(self) -> Iterable[tuple[libcst.BaseStatement, int]]:
+        """Each statement of a unit, with the index of its part."""
+        return self._statements
+
+    def part_of(self, node: libcst.CSTNode) -> int | None:
+        """The index of the part the node is in, or `None` for a node outside the units of the body."""
+        start, end = _span(self._range_of(node))
+        position = bisect.bisect_right(self._starts, start) - 1
+        if position < 0:  # pragma: no cover  # a name of a body is read in the body, after its first statement
+            return None
+        _, statement_end, index = self._spans[position]
+        return index if end <= statement_end else None
 
 
 def _accesses(
@@ -197,30 +207,27 @@ def _runs_at_import(access: libcst.metadata.Access, body: libcst.metadata.Scope)
 
 def _counts_at_import(
     access: libcst.metadata.Access,
-    parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
+    annotation_of: Callable[[libcst.CSTNode], libcst.AnnAssign | libcst.FunctionDef | None],
     eager_annotations: bool,  # noqa: FBT001 - a fact of the module, passed on
     registers: Callable[[libcst.FunctionDef], bool],
 ) -> bool:
-    node: libcst.CSTNode | None = access.node
-    while node is not None and not isinstance(node, libcst.Annotation):
-        node = parent_of(node)
-
-    owner = None if node is None else parent_of(node)
-    match owner:
+    match annotation_of(access.node):
         case libcst.AnnAssign():
             return eager_annotations or isinstance(access.scope, libcst.metadata.ClassScope)
-        case libcst.Param() | libcst.FunctionDef():
-            function = _enclosing_function(owner, parent_of)
-            return eager_annotations or (function is not None and registers(function))
-        case _:  # pragma: no cover  # libcst puts an annotation on these alone
+        case libcst.FunctionDef() as function:
+            return eager_annotations or registers(function)
+        case _:  # pragma: no cover  # libcst reads an annotation of these alone
             return eager_annotations
 
 
-def _enclosing_function(
-    node: libcst.CSTNode,
-    parent_of: Callable[[libcst.CSTNode], libcst.CSTNode | None],
-) -> libcst.FunctionDef | None:
-    current: libcst.CSTNode | None = node
-    while current is not None and not isinstance(current, libcst.FunctionDef):
-        current = parent_of(current)
-    return current
+def _span(code_range: libcst.metadata.CodeRange) -> tuple[tuple[int, int], tuple[int, int]]:
+    return (code_range.start.line, code_range.start.column), (code_range.end.line, code_range.end.column)
+
+
+def _first_line_of(statement: libcst.BaseStatement) -> libcst.CSTNode:
+    """What a statement starts with: its first decorator, which libcst leaves out of the place of a definition."""
+    match statement:
+        case libcst.FunctionDef(decorators=[first, *_]) | libcst.ClassDef(decorators=[first, *_]):
+            return first
+        case _:
+            return statement

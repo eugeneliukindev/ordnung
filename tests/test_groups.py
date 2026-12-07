@@ -18,41 +18,6 @@ if TYPE_CHECKING:
     from ordnung._internal.domain.member import Member
 
 
-class _LastMember(libcst.CSTVisitor):
-    METADATA_DEPENDENCIES: ClassVar[Collection[ProviderT]] = (QualifiedNameProvider,)
-
-    def __init__(self, *, in_class: bool, assignments_are_fields: bool) -> None:
-        super().__init__()
-
-        self.in_class = in_class
-        self.assignments_are_fields = assignments_are_fields
-
-        self.member: Member | None = None
-
-    @override
-    def visit_Module(self, node: libcst.Module) -> None:
-        body: Sequence[libcst.BaseStatement] = node.body
-        if self.in_class:
-            match node.body[-1]:
-                case libcst.ClassDef(body=libcst.IndentedBlock(body=inner)):
-                    body = inner
-                case other:
-                    raise AssertionError(other)
-
-        names = MemberReader(qualified_names=self._names, member_names=frozenset(), assignments_are_fields=False)
-        members = frozenset(names.read(statement).name for statement in body)
-
-        reader = MemberReader(
-            qualified_names=self._names,
-            member_names=members,
-            assignments_are_fields=self.assignments_are_fields,
-        )
-        self.member = reader.read(body[-1])
-
-    def _names(self, node: libcst.CSTNode) -> set[QualifiedName]:
-        return set(self.get_metadata(QualifiedNameProvider, node, set()))
-
-
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
@@ -65,6 +30,11 @@ class _LastMember(libcst.CSTVisitor):
             id="type-checking",
         ),
         pytest.param("try:\n    import orjson\nexcept ImportError:\n    orjson = None", {"import"}, id="import-block"),
+        pytest.param(
+            "try:\n    import orjson\nexcept ImportError as error:\n    raise RuntimeError('orjson') from error",
+            {"import"},
+            id="import-block-of-an-extra",
+        ),
         pytest.param("__all__ = ['f']", {"dunder-variable"}, id="dunder-variable"),
         pytest.param("from typing import TypeVar\nT = TypeVar('T')", {"type-var", "constant"}, id="type-var"),
         pytest.param("type Pair = tuple[int, int]", {"type-alias"}, id="type-statement"),
@@ -202,6 +172,41 @@ def test_assignment_in_enum_is_field(body: str, expected: set[str]) -> None:
     groups = classify(member, CLASS_GROUPS)
 
     assert _names(groups) == expected
+
+
+class _LastMember(libcst.CSTVisitor):
+    METADATA_DEPENDENCIES: ClassVar[Collection[ProviderT]] = (QualifiedNameProvider,)
+
+    def __init__(self, *, in_class: bool, assignments_are_fields: bool) -> None:
+        super().__init__()
+
+        self.in_class = in_class
+        self.assignments_are_fields = assignments_are_fields
+
+        self.member: Member | None = None
+
+    @override
+    def visit_Module(self, node: libcst.Module) -> None:
+        body: Sequence[libcst.BaseStatement] = node.body
+        if self.in_class:
+            match node.body[-1]:
+                case libcst.ClassDef(body=libcst.IndentedBlock(body=inner)):
+                    body = inner
+                case other:
+                    raise AssertionError(other)
+
+        names = MemberReader(qualified_names=self._names, member_names=frozenset(), assignments_are_fields=False)
+        members = frozenset(names.read(statement).name for statement in body)
+
+        reader = MemberReader(
+            qualified_names=self._names,
+            member_names=members,
+            assignments_are_fields=self.assignments_are_fields,
+        )
+        self.member = reader.read(body[-1])
+
+    def _names(self, node: libcst.CSTNode) -> set[QualifiedName]:
+        return set(self.get_metadata(QualifiedNameProvider, node, set()))
 
 
 def _in_class(body: str) -> str:
