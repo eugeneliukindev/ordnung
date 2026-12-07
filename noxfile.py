@@ -19,7 +19,7 @@ _PYTHONS: Final = nox.project.python_versions(nox.project.load_toml("pyproject.t
 @nox.session(python=_PYTHONS)
 def tests(session: nox.Session) -> None:
     """Run the tests on a Python ordnung supports, with the locked versions."""
-    # the versions of uv.lock, into the environment of the session instead of .venv
+    # uv sync installs into .venv unless told the environment of the session
     session.run_install(
         "uv",
         "sync",
