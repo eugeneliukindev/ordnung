@@ -4,7 +4,7 @@ Thanks for your help. You need [uv](https://docs.astral.sh/uv/) and [just](https
 
 ```sh
 just install   # every dependency group
-just fmt       # format the code and fix what ruff can
+just fmt       # order the members, format the code and fix what ruff can
 just check     # the linters, the type checkers and the dependencies
 just test      # every test, with coverage
 just nox       # the tests on each Python ordnung supports
