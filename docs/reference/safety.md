@@ -5,7 +5,7 @@ ordnung orders the members of a module and of every class. The body of a functio
 | Rule | Examples |
 | --- | --- |
 | what a member needs at import stays above it | a base class, a decorator, a default value, an annotation evaluated at import, a function called at import |
-| some members keep their order among themselves | fields, imports, definitions under a decorator outside `safe-decorators`, assignments that call something but a [`logger`](groups.md) |
+| some members keep their order among themselves | fields, imports, definitions under a decorator outside `safe-decorators`, assignments that call something but a [`logger`](groups.md), and imports with those: `glide = pytest.importorskip("glide")` stays above the imports below it |
 | the docstring and `from __future__` stay first | a string elsewhere is no docstring |
 | `_generate_next_value_` and `_ignore_` stay above the members of their Enum | `auto()` calls the first by no name; `_ignore_` set after a name it lists is an error |
 | a call given `__name__` never moves up, but a [`logger` or an `app`](groups.md) | `__getattr__ = getattr_migration(__name__)` may import its own module, which needs all above it; `logging.getLogger(__name__)` only names a logger, `Flask(__name__)` only finds its files |

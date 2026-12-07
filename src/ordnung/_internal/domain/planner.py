@@ -101,7 +101,8 @@ class Planner:
             barriers,
             KeepsOrderAmong(_IMPORTS, Reason.IMPORT_ORDER),
             KeepsOrderAmong(self.registers, Reason.REGISTRATION_ORDER),
-            KeepsOrderAmong(_CALLS_AT_IMPORT, Reason.CALL_ORDER),
+            # an import runs a module: it never passes a call, such as `pytest.importorskip` above it
+            KeepsOrderAmong(_CALLS_AT_IMPORT | _IMPORTS, Reason.CALL_ORDER),
             NeverMovesUp(_GIVEN_MODULE_NAME, Reason.OWN_MODULE),
         )
 
