@@ -154,7 +154,7 @@ per-file-ignores = [
     "src/ordnung/_internal/config/builder.py: WPS201, WPS202",  # it turns each table into the object of the domain it stands for
     "src/ordnung/_internal/cli/report.py: WPS202",  # each format, and the words of each reason
     # a rule for each kind of statement that moves or goes with another
-    "src/ordnung/_internal/source/units.py: WPS202",
+    "src/ordnung/_internal/source/code_parts.py: WPS202",
 ]
 
 # The modules of ordnung import one another one way; `just lint` checks them.

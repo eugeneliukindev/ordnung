@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING
 
 import libcst.metadata
 
-from ordnung._internal.source.units import Unit
+from ordnung._internal.source.code_parts import CodePart
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
-    from ordnung._internal.source.units import Section
+    from ordnung._internal.source.code_parts import CodeSection
 
 type _Place = tuple[int, int]  # a line from 1 and a column from 0
 type _Owner = libcst.AnnAssign | libcst.FunctionDef  # what an annotation annotates: an assignment, or a function
@@ -43,8 +43,8 @@ class Places:
         _, annotation_end, owner = self._annotations[position]
         return owner if end <= annotation_end else None
 
-    def statements_of(self, parts: Sequence[Unit | Section]) -> Statements:
-        """The statements of a body, by the units and sections it was cut into."""
+    def statements_of(self, parts: Sequence[CodePart | CodeSection]) -> Statements:
+        """The statements of a body, by the parts and sections it was cut into."""
         return Statements(parts, self._span)
 
     def _span(self, node: libcst.CSTNode) -> tuple[_Place, _Place]:
@@ -53,21 +53,21 @@ class Places:
 
 
 class Statements:
-    """The statements of a body, each with the index of the unit that holds it, and the unit that holds a node."""
+    """The statements of a body, each with the index of the part that holds it, and the part that holds a node."""
 
     __slots__ = ("_span", "_spans", "_starts", "_statements")
 
     def __init__(
         self,
-        parts: Sequence[Unit | Section],
+        parts: Sequence[CodePart | CodeSection],
         span: Callable[[libcst.CSTNode], tuple[_Place, _Place]],
     ) -> None:
-        """Take the units and sections of a body, and where a node is."""
+        """Take the parts and sections of a body, and where a node is."""
         self._span = span
         self._statements = [
             (statement, index)
             for index, part in enumerate(parts)
-            if isinstance(part, Unit)
+            if isinstance(part, CodePart)
             for statement in part.statements
         ]
         self._spans = sorted(
@@ -76,7 +76,7 @@ class Statements:
         self._starts = [start for start, _, _ in self._spans]
 
     def unit_holding(self, node: libcst.CSTNode) -> int | None:
-        """The index of the unit a node is in; `None` for a node outside the units of the body."""
+        """The index of the part a node is in; `None` for a node outside the parts of the body."""
         start, end = self._span(node)
         position = bisect.bisect_right(self._starts, start) - 1
         if position < 0:  # pragma: no cover  # a name of a body is read in the body, after its first statement
@@ -85,7 +85,7 @@ class Statements:
         return index if end <= statement_end else None
 
     def __iter__(self) -> Iterator[tuple[libcst.BaseStatement, int]]:
-        """Each statement, with the index of the unit that holds it."""
+        """Each statement, with the index of the part that holds it."""
         return iter(self._statements)
 
 

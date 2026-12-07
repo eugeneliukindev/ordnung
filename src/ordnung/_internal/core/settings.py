@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ordnung._internal.domain.order import ClassOrders, Order
+    from ordnung._internal.source.code_parts import SectionComments
     from ordnung._internal.source.names import TargetVersion
-    from ordnung._internal.source.units import SectionComments
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)

@@ -1,4 +1,4 @@
-"""What a unit of a body needs defined above it as the module is imported."""
+"""What a part of a body needs defined above it as the module is imported."""
 
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING
 import libcst.matchers
 import libcst.metadata
 
+from ordnung._internal.source.code_parts import CodePart
 from ordnung._internal.source.members import bound_names
-from ordnung._internal.source.units import Unit
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
+    from ordnung._internal.source.code_parts import CodeSection
     from ordnung._internal.source.places import Places, Statements
-    from ordnung._internal.source.units import Section
 
 
 class TargetVersion(enum.StrEnum):
@@ -39,14 +39,14 @@ class TargetVersion(enum.StrEnum):
 
 
 def needs(
-    parts: Sequence[Unit | Section],
+    parts: Sequence[CodePart | CodeSection],
     scope: libcst.metadata.Scope,
     *,
     places: Places,
     eager_annotations: bool,
     registers: Callable[[libcst.FunctionDef], bool],
 ) -> set[tuple[int, int]]:
-    """The pairs of indices of `parts`, each a unit and a later one that needs a name it defines at import.
+    """The pairs of indices of `parts`, each a part and a later one that needs a name it defines at import.
 
     A name is needed at import when it is read in the body itself or in a class inside it, not in a function: there
     it is read only once the function is called. A function or a class read at import may be called: the names its
@@ -65,7 +65,9 @@ def needs(
             eager[user].add(definer)
 
     # a class that calls a function of its own body as it is made runs that function at import
-    own_callers = [index for index, part in enumerate(parts) if isinstance(part, Unit) and _calls_own_function(part)]
+    own_callers = [
+        index for index, part in enumerate(parts) if isinstance(part, CodePart) and _calls_own_function(part)
+    ]
     for caller in own_callers:
         eager[caller] |= lazy[caller]
 
@@ -74,16 +76,13 @@ def needs(
 
 
 def reads(
-    parts: Sequence[Unit | Section],
+    parts: Sequence[CodePart | CodeSection],
     scope: libcst.metadata.Scope,
     *,
     places: Places,
     owners: frozenset[str],
 ) -> set[tuple[int, int]]:
-    """The pairs of indices of `parts`, each a unit and another that reads what it defines, at import or later.
-
-    A unit reads a name the body defines, or an attribute of one of `owners`, such as `self.save` in a class.
-    """
+    """The pairs of indices of `parts`, each a part and another that reads what it defines, at import or later."""
     statements = places.statements_of(parts)
     found = {(definer, user) for definer, user, _ in _reads(scope, statements)}
     if not owners:
@@ -103,7 +102,7 @@ def _reads(
     scope: libcst.metadata.Scope,
     statements: Statements,
 ) -> Iterator[tuple[int, int, libcst.metadata.Access]]:
-    """Each read of a name the body defines by another unit: the unit that defines it, the one that reads it, the read.
+    """Each read of a name the body defines by another part: the part that defines it, the one that reads it, the read.
 
     A quoted annotation reads nothing.
     """
@@ -122,7 +121,7 @@ def _accesses(
         definer = (
             statements.unit_holding(assignment.node) if isinstance(assignment, libcst.metadata.Assignment) else None
         )
-        if definer is not None:  # pragma: no branch  # each name of the scope is bound in a unit of the body
+        if definer is not None:  # pragma: no branch  # each name of the scope is bound in a code_part of the body
             yield from (
                 (definer, access)
                 for access in assignment.references
@@ -130,9 +129,9 @@ def _accesses(
             )
 
 
-def _calls_own_function(unit: Unit) -> bool:
-    """Whether a unit is a class that calls, in its body and not in a function of it, a function its body defines."""
-    statement = unit.statements[0]
+def _calls_own_function(code_part: CodePart) -> bool:
+    """Whether a part is a class that calls, in its body and not in a function of it, a function its body defines."""
+    statement = code_part.statements[0]
     if not isinstance(statement, libcst.ClassDef) or not isinstance(statement.body, libcst.IndentedBlock):
         return False
 
@@ -151,7 +150,7 @@ def _calls_own_function(unit: Unit) -> bool:
 
 
 def _closure(definers: set[int], lazy: dict[int, set[int]]) -> set[int]:
-    """The units needed through what each needed unit reads in its functions, which may be called at import."""
+    """The parts needed through what each needed part reads in its functions, which may be called at import."""
     needed: set[int] = set()
     pending = list(definers)
     while pending:

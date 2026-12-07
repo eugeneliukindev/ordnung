@@ -9,8 +9,8 @@ import msgspec
 from ordnung._internal.domain.member import Visibility
 from ordnung._internal.domain.order import Sort
 from ordnung._internal.outside.formatters import FormatterName
+from ordnung._internal.source.code_parts import SectionComments
 from ordnung._internal.source.names import TargetVersion
-from ordnung._internal.source.units import SectionComments
 
 PRESET_ORDER = "..."  # in a `group-order`: the places of the preset it does not list, in their order
 NAME_SLOT = "name:"  # `name:save` in a `group-order`: a group of that one name, with no table

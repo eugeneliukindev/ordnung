@@ -1,4 +1,4 @@
-"""A body of Python cut into the units that move whole, and put back together."""
+"""A body of Python cut into the parts that move whole, and put back together."""
 
 from __future__ import annotations
 
@@ -27,16 +27,16 @@ class SectionComments(enum.StrEnum):
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Unit:
+class CodePart:
     """Statements that move together, with the comments above the first of them."""
 
     statements: tuple[libcst.BaseStatement, ...]  # as parsed, so the metadata of libcst finds them
-    pinned: bool  # a barrier: it stays where it is, and nothing passes it
+    is_barrier: bool  # a barrier: it stays where it is, and nothing passes it
     headed: int = 0  # how many leading lines of the first statement head a section, which keeps them in place
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Section:
+class CodeSection:
     """The comments that head a part of a body: they stay where they are, and nothing passes them."""
 
     lines: tuple[libcst.EmptyLine, ...]
@@ -45,9 +45,9 @@ class Section:
 def cut(  # noqa: WPS210, WPS231  # one pass over the body: pragmas, sections, groups, then names
     body: Sequence[libcst.BaseStatement],
     section_comments: SectionComments,
-) -> list[Unit | Section]:
-    """Cut a body into units and sections; `join` of them gives the body back as it was."""
-    parts: list[Unit | Section] = []
+) -> list[CodePart | CodeSection]:
+    """Cut a body into parts and sections; `join` of them gives the body back as it was."""
+    parts: list[CodePart | CodeSection] = []
     switched_off = False
     for statement in body:
         lines = tuple(_leading_lines(statement))
@@ -57,59 +57,58 @@ def cut(  # noqa: WPS210, WPS231  # one pass over the body: pragmas, sections, g
 
         heading = _heading(lines) if section_comments is SectionComments.BARRIER else ()
         if heading:
-            parts.append(Section(heading))
+            parts.append(CodeSection(heading))
 
         previous = parts[-1] if parts else None
-        if isinstance(previous, Unit) and _goes_with(statement, previous.statements[-1]):
+        if isinstance(previous, CodePart) and _goes_with(statement, previous.statements[-1]):
             parts[-1] = dataclasses.replace(
                 previous,
                 statements=(*previous.statements, statement),
-                pinned=previous.pinned or switched,
+                is_barrier=previous.is_barrier or switched,
             )
         else:
-            pinned = switched or not _is_movable(statement, first=not parts)
-            parts.append(Unit((statement,), pinned=pinned, headed=len(heading)))
+            is_barrier = switched or not _is_movable(statement, first=not parts)
+            parts.append(CodePart((statement,), is_barrier=is_barrier, headed=len(heading)))
 
     # a name defined twice keeps both where they are: which one wins depends on their order
-    counts = collections.Counter(name for part in parts if isinstance(part, Unit) for name in _bound_names(part))
+    counts = collections.Counter(name for part in parts if isinstance(part, CodePart) for name in _bound_names(part))
     return [
-        dataclasses.replace(part, pinned=True)
-        if isinstance(part, Unit) and any(counts[name] > 1 for name in _bound_names(part))
+        dataclasses.replace(part, is_barrier=True)
+        if isinstance(part, CodePart) and any(counts[name] > 1 for name in _bound_names(part))
         else part
         for part in parts
     ]
 
 
-def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the units that take them
-    parts: Sequence[Unit | Section],
+def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the parts that take them
+    parts: Sequence[CodePart | CodeSection],
     order: Sequence[int],
 ) -> list[libcst.BaseStatement]:
-    """Put units and sections back into a body, in `order`: indices of `parts`.
+    """Put parts and sections back into a body, in `order`: indices of `parts`.
 
-    The lines of a section go above the statement that follows it. The blank lines above a unit stay at its place in
     the body and its comments go with it; a definition next to a new neighbour gets the blank lines the definitions of
-    the body have. A unit below the unit that was above it in the source, or first as it was, keeps its lines.
+
     """
-    units = [part for part in parts if isinstance(part, Unit)]
-    above = {id(unit): units[index - 1] if index else None for index, unit in enumerate(units)}
+    code_parts = [part for part in parts if isinstance(part, CodePart)]
+    above = {id(code_part): code_parts[index - 1] if index else None for index, code_part in enumerate(code_parts)}
     # the blank lines above a definition of the body; with none to go by, the widest gap of the body
-    gaps = [(_is_definition(unit.statements[0]), _gap(unit)) for unit in units[1:]]
+    gaps = [(_is_definition(code_part.statements[0]), _gap(code_part)) for code_part in code_parts[1:]]
     definition_gap = max((gap for is_definition, gap in gaps if is_definition), key=len, default=None)
     if definition_gap is None:
         definition_gap = max((gap for _, gap in gaps), key=len, default=())
 
     body: list[libcst.BaseStatement] = []
     heading: tuple[libcst.EmptyLine, ...] = ()
-    placed: list[Unit] = []
+    placed: list[CodePart] = []
     for position in order:
         part = parts[position]
         match part:
-            case Section(lines=lines):
+            case CodeSection(lines=lines):
                 heading += lines
-            case Unit(statements=(first, *rest), headed=headed):
+            case CodePart(statements=(first, *rest), headed=headed):
                 place = len(placed)
                 own = tuple(_leading_lines(first)[headed:])
-                gap = _gap(units[place])
+                gap = _gap(code_parts[place])
                 previous = placed[-1] if placed else None
                 kept = above[id(part)] is previous
                 if kept:
@@ -122,15 +121,15 @@ def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the units 
                 heading = ()
                 placed.append(part)
                 body += [first, *rest]
-            case Unit():  # pragma: no cover  # a unit always holds a statement
+            case CodePart():  # pragma: no cover  # a part always holds a statement
                 raise AssertionError(part)
 
     return body
 
 
-def _gap(unit: Unit) -> tuple[libcst.EmptyLine, ...]:
-    """The blank lines above a unit, up to its first comment: they belong to its place, not to it."""
-    own = tuple(_leading_lines(unit.statements[0])[unit.headed :])
+def _gap(code_part: CodePart) -> tuple[libcst.EmptyLine, ...]:
+    """The blank lines above a part, up to its first comment: they belong to its place, not to it."""
+    own = tuple(_leading_lines(code_part.statements[0])[code_part.headed :])
     comment = next((index for index, line in enumerate(own) if line.comment is not None), len(own))
     return own[:comment]
 
@@ -192,8 +191,8 @@ def _goes_with(statement: libcst.BaseStatement, previous: libcst.BaseStatement) 
             return False
 
 
-def _bound_names(unit: Unit) -> set[str]:
-    return {name for statement in unit.statements for name in bound_names(statement)}
+def _bound_names(code_part: CodePart) -> set[str]:
+    return {name for statement in code_part.statements for name in bound_names(statement)}
 
 
 def _has_overload(function: libcst.FunctionDef) -> bool:

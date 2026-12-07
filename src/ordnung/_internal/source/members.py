@@ -25,7 +25,7 @@ class MemberReader:
     assignments_are_fields: bool
 
     def read(self, statement: libcst.BaseStatement) -> Member:  # noqa: PLR0911, WPS210, WPS212 - a return for each kind
-        """The member of the first statement of a unit, which names it."""
+        """The member of the first statement of a part, which names it."""
         statement_kind = statement_of(statement)
 
         match statement:  # noqa: WPS242 - a case for each kind of member

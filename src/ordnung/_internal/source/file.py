@@ -10,9 +10,9 @@ import libcst.metadata
 
 from ordnung._internal.domain.body import Body, Owner, Part
 from ordnung._internal.source import names
+from ordnung._internal.source.code_parts import CodePart, cut, join
 from ordnung._internal.source.members import MemberReader, bound_names
 from ordnung._internal.source.places import Places
-from ordnung._internal.source.units import Unit, cut, join
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from libcst.metadata.base_provider import ProviderT
 
     from ordnung._internal.domain.member import Member
-    from ordnung._internal.source.units import Section, SectionComments
+    from ordnung._internal.source.code_parts import CodeSection, SectionComments
 
 _PRAGMA_SKIP = re.compile(r"#\s*ordnung:\s*skip\s*$")
 _PRAGMA_SKIP_FILE = re.compile(rb"^\s*#\s*ordnung:\s*skip-file\s*$", re.MULTILINE)
@@ -108,11 +108,11 @@ class SourceFile:
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _ReadBody:
-    """A body read, with its node as parsed and the units it was cut into, which writing it needs."""
+    """A body read, with its node as parsed and the parts it was cut into, which writing it needs."""
 
     body: Body
     node: libcst.CSTNode
-    units: list[Unit | Section]
+    code_parts: list[CodePart | CodeSection]
 
 
 class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the metadata they read
@@ -204,7 +204,7 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         statements: Sequence[libcst.BaseStatement],
         owner: Owner | None,
     ) -> None:
-        units = cut(statements, self._section_comments)
+        code_parts = cut(statements, self._section_comments)
         reader = self._reader(frozenset(name for statement in statements for name in bound_names(statement)))
 
         scope = self.get_metadata(libcst.metadata.ScopeProvider, statements[0], None)
@@ -212,7 +212,7 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
             raise AssertionError(statements[0])
 
         needs = names.needs(
-            units,
+            code_parts,
             scope,
             places=self._places,
             eager_annotations=self._eager_annotations,
@@ -222,21 +222,21 @@ class _Reader(libcst.CSTVisitor):  # noqa: WPS214 - the hooks of libcst and the 
         # shortcut: a method reads a member by `self` or `cls` as written, or by the name of its class
         class_name = None if owner is None else owner.name.rpartition(".")[2]
         owners = frozenset[str]() if class_name is None else frozenset(("self", "cls", class_name))
-        reads = names.reads(units, scope, places=self._places, owners=owners)
+        reads = names.reads(code_parts, scope, places=self._places, owners=owners)
 
-        parts = tuple(self._part(units, index, reader) for index in range(len(units)))
+        parts = tuple(self._part(code_parts, index, reader) for index in range(len(code_parts)))
         body = Body(owner=owner, parts=parts, needs=frozenset(needs), reads=frozenset(reads))
-        self.bodies.append(_ReadBody(body=body, node=node, units=units))
+        self.bodies.append(_ReadBody(body=body, node=node, code_parts=code_parts))
 
-    def _part(self, units: Sequence[Unit | Section], index: int, reader: MemberReader) -> Part:
-        unit = units[index]
-        if not isinstance(unit, Unit):
-            below = units[index + 1]  # a section heads the unit right below it
-            start = self._position_of(below.statements[0]) if isinstance(below, Unit) else None
+    def _part(self, code_parts: Sequence[CodePart | CodeSection], index: int, reader: MemberReader) -> Part:
+        code_part = code_parts[index]
+        if not isinstance(code_part, CodePart):
+            below = code_parts[index + 1]  # a section heads the part right below it
+            start = self._position_of(below.statements[0]) if isinstance(below, CodePart) else None
             return Part(member=None, is_section=True, line=start.line if start else 0, column=0)
 
-        start = self._position_of(unit.statements[0])
-        member = None if unit.pinned else reader.read(unit.statements[0])
+        start = self._position_of(code_part.statements[0])
+        member = None if code_part.is_barrier else reader.read(code_part.statements[0])
         return Part(member=member, is_section=False, line=start.line, column=start.column)
 
     def _reader(self, member_names: frozenset[str]) -> MemberReader:
@@ -271,8 +271,8 @@ class _Writer(libcst.CSTTransformer):
     ) -> None:
         super().__init__()
 
-        # by the node of a body as parsed: the units it was cut into, and their order
-        self._orders = {read.node: (read.units, order) for read, order in zip(bodies, orders, strict=True)}
+        # by the node of a body as parsed: the parts it was cut into, and their order
+        self._orders = {read.node: (read.code_parts, order) for read, order in zip(bodies, orders, strict=True)}
 
     @override
     def leave_ClassDef(self, original_node: libcst.ClassDef, updated_node: libcst.ClassDef) -> libcst.ClassDef:
@@ -293,12 +293,12 @@ class _Writer(libcst.CSTTransformer):
         statements: Sequence[libcst.BaseStatement],
     ) -> list[libcst.BaseStatement]:
         """The statements as changed inside, cut where the statements as parsed were, and put in their order."""
-        units, order = self._orders[original_node]
+        code_parts, order = self._orders[original_node]
 
         start = 0
-        updated: list[Unit | Section] = []
-        for part in units:
-            if isinstance(part, Unit):
+        updated: list[CodePart | CodeSection] = []
+        for part in code_parts:
+            if isinstance(part, CodePart):
                 size = len(part.statements)
                 updated.append(dataclasses.replace(part, statements=tuple(statements[start : start + size])))
                 start += size

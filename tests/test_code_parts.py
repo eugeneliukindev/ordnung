@@ -5,7 +5,7 @@ import textwrap
 import libcst
 import pytest
 
-from ordnung._internal.source.units import Section, SectionComments, Unit, cut, join
+from ordnung._internal.source.code_parts import CodePart, CodeSection, SectionComments, cut, join
 
 CASES = [
     pytest.param(
@@ -14,7 +14,7 @@ CASES = [
         a = 1
         b = 2
         """,
-        ["unit:1", "unit:1"],
+        ["code_part:1", "code_part:1"],
         id="comment-above-moves-with-member",
     ),
     pytest.param(
@@ -23,7 +23,7 @@ CASES = [
 
         import os
         ''',
-        ["unit:1", "unit:1"],
+        ["code_part:1", "code_part:1"],
         id="docstring-of-module",
     ),
     pytest.param(
@@ -36,7 +36,7 @@ CASES = [
         def f(x: str) -> str: ...
         def f(x): return x
         """,
-        ["unit:1", "unit:3"],
+        ["code_part:1", "code_part:3"],
         id="overloads-with-implementation",
     ),
     pytest.param(
@@ -51,7 +51,7 @@ CASES = [
             @x.deleter
             def x(self): pass
         """,
-        ["unit:3"],
+        ["code_part:3"],
         id="property-with-setter-and-deleter",
     ),
     pytest.param(
@@ -62,7 +62,7 @@ CASES = [
         type Z = int
         """What Z is."""
         ''',
-        ["unit:2", "unit:1", "unit:2"],
+        ["code_part:2", "code_part:1", "code_part:2"],
         id="docstring-of-attribute",
     ),
     pytest.param(
@@ -71,8 +71,8 @@ CASES = [
 
         """A string apart from x."""
         ''',
-        ["unit:1", "pinned:1"],
-        id="string-apart-is-pinned",
+        ["code_part:1", "is_barrier:1"],
+        id="string-apart-is-is_barrier",
     ),
     pytest.param(
         """
@@ -86,15 +86,25 @@ CASES = [
         f.g: int = 1
         b = 2
         """,
-        ["unit:1", "pinned:1", "pinned:1", "pinned:1", "pinned:1", "pinned:1", "unit:1", "pinned:1", "unit:1"],
-        id="code-that-runs-is-pinned",
+        [
+            "code_part:1",
+            "is_barrier:1",
+            "is_barrier:1",
+            "is_barrier:1",
+            "is_barrier:1",
+            "is_barrier:1",
+            "code_part:1",
+            "is_barrier:1",
+            "code_part:1",
+        ],
+        id="code-that-runs-is-is_barrier",
     ),
     pytest.param(
         """
         a = 1; b = 2
         """,
-        ["pinned:1"],
-        id="semicolons-are-pinned",
+        ["is_barrier:1"],
+        id="semicolons-are-is_barrier",
     ),
     pytest.param(
         """
@@ -102,8 +112,8 @@ CASES = [
         def f(): ...
         x = 2
         """,
-        ["pinned:1", "unit:1", "pinned:1"],
-        id="name-defined-twice-is-pinned",
+        ["is_barrier:1", "code_part:1", "is_barrier:1"],
+        id="name-defined-twice-is-is_barrier",
     ),
     pytest.param(
         """
@@ -115,7 +125,7 @@ CASES = [
         d = 4
         e = 5
         """,
-        ["unit:1", "pinned:1", "pinned:1", "pinned:1", "unit:1"],
+        ["code_part:1", "is_barrier:1", "is_barrier:1", "is_barrier:1", "code_part:1"],
         id="pragmas-off-and-on",
     ),
     pytest.param(
@@ -127,7 +137,7 @@ CASES = [
         # the comment of b
         b = 2
         """,
-        ["unit:1", "section", "unit:1"],
+        ["code_part:1", "section", "code_part:1"],
         id="section-comment",
     ),
     pytest.param(
@@ -144,8 +154,8 @@ CASES = [
         if DEBUG:
             setup()
         """,
-        ["unit:1", "unit:1", "unit:1", "unit:1", "pinned:1"],
-        id="blocks-of-imports-move-other-blocks-pinned",
+        ["code_part:1", "code_part:1", "code_part:1", "code_part:1", "is_barrier:1"],
+        id="blocks-of-imports-move-other-blocks-is_barrier",
     ),
     pytest.param(
         """
@@ -162,7 +172,7 @@ CASES = [
             for flag in FLAGS:
                 import flag
         """,
-        ["unit:1", "unit:1", "unit:1", "pinned:1"],
+        ["code_part:1", "code_part:1", "code_part:1", "is_barrier:1"],
         id="elif-and-one-line-blocks-of-imports",
     ),
     pytest.param(
@@ -173,7 +183,7 @@ CASES = [
         def f(): ...
         type X = str
         """,
-        ["pinned:1", "pinned:1", "pinned:1", "pinned:1"],
+        ["is_barrier:1", "is_barrier:1", "is_barrier:1", "is_barrier:1"],
         id="aliases-and-functions-defined-twice",
     ),
 ]
@@ -211,7 +221,7 @@ def test_attached_section_comment_moves_with_member() -> None:
 
     parts = cut(body, SectionComments.ATTACH)
 
-    assert _shape(parts) == ["unit:1", "unit:1"]
+    assert _shape(parts) == ["code_part:1", "code_part:1"]
 
 
 def _body(source: str) -> list[libcst.BaseStatement]:
@@ -223,8 +233,10 @@ def _body(source: str) -> list[libcst.BaseStatement]:
             return list(body)
 
 
-def _shape(parts: list[Unit | Section]) -> list[str]:
+def _shape(parts: list[CodePart | CodeSection]) -> list[str]:
     return [
-        "section" if isinstance(part, Section) else f"{'pinned' if part.pinned else 'unit'}:{len(part.statements)}"
+        "section"
+        if isinstance(part, CodeSection)
+        else f"{'is_barrier' if part.is_barrier else 'code_part'}:{len(part.statements)}"
         for part in parts
     ]
