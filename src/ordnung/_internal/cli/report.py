@@ -32,7 +32,8 @@ class Rule:
     body_kind: BodyKind
     code: str
     summary: str
-    explanation: str  # paragraphs parted by a blank line, each one line, wrapped as it is printed
+    # paragraphs parted by a blank line, each one line, wrapped as it is printed
+    explanation: str
 
 
 RULES = (
@@ -100,7 +101,8 @@ class Violation:
 
     path: str
     move: Move
-    text: str  # the line of the source the member starts on
+    # the line of the source the member starts on
+    text: str
 
     @property
     def code(self) -> str:

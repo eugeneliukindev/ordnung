@@ -25,7 +25,8 @@ class Settings:
     module_order: Order
     class_orders: ClassOrders
     section_comments: SectionComments
-    safe_decorators: tuple[str, ...]  # globs of the decorators that register nothing
+    # globs of the decorators that register nothing
+    safe_decorators: tuple[str, ...]
     target_version: TargetVersion
 
 
@@ -35,7 +36,8 @@ class Reordered:
 
     source: bytes
     moves: tuple[Move, ...]
-    placements: tuple[Placement, ...] = ()  # body by body, each in the order of the source, the module first
+    # body by body, each in the order of the source, the module first
+    placements: tuple[Placement, ...] = ()
 
     @classmethod
     def from_plans(cls, source: bytes, plans: Sequence[Plan]) -> Self:

@@ -24,7 +24,8 @@ class SourceLines:
         """Take a source that `ast` parsed: `tokenize` reads it too."""
         self._lines = source.splitlines(keepends=True)
         ends = (line[len(line.rstrip(b"\r\n")) :] for line in self._lines)
-        self.newline = next((end for end in ends if end), b"\n")  # of the first line that has one
+        # of the first line that has one
+        self.newline = next((end for end in ends if end), b"\n")
         self._comments: dict[int, str] = {}
         for token in tokenize.tokenize(io.BytesIO(source).readline):
             if token.type == tokenize.COMMENT:
@@ -71,7 +72,8 @@ class StatementLines:
         end = statement.end_lineno or statement.lineno
         block = last_block(statement)
         if not block or self._lines.indent(block[0].lineno) != block[0].col_offset:
-            return end  # no block, or one on the line of its header
+            # no block, or one on the line of its header
+            return end
 
         depth = block[0].col_offset
         between = takewhile(self._lines.is_between, range(end + 1, len(self._lines) + 1))
@@ -82,7 +84,8 @@ class StatementLines:
         """The line that ends the header of a definition, the line of its colon: that of its body, for a body on it."""
         first = node.body[0]
         if self._lines.indent(first.lineno) != first.col_offset:
-            return first.lineno  # the body goes on, after the colon, on the line of the header
+            # the body goes on, after the colon, on the line of the header
+            return first.lineno
         line = first.lineno - 1
         while line > node.lineno and self._lines.is_between(line):
             line -= 1
@@ -95,7 +98,8 @@ class StatementLines:
                 ends = [decorator.end_lineno or decorator.lineno for decorator in definition.decorator_list]
                 ends.append(self.header_end(definition))
             case [statement] if last_block(statement):
-                ends = []  # a compound statement names no member
+                # a compound statement names no member
+                ends = []
             case _:
                 ends = [written[-1].end_lineno or written[-1].lineno]
         return tuple(comment for line in ends if (comment := self._lines.comment(line)) is not None)

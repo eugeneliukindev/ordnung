@@ -20,7 +20,8 @@ _IGNORE_ALL = "# made by ordnung, which reads it again on the next run\n*\n"
 class FileState:
     """A file as a run sees it: where it is, and a digest of its source and of the settings it is read by."""
 
-    root: Path  # of its config: the cache lives there
+    # of its config: the cache lives there
+    root: Path
     path: Path
     digest: str
 
@@ -42,7 +43,8 @@ class Cache:
     def __init__(self, version: str) -> None:
         """Take the version of ordnung: what another version found is not trusted."""
         self._version = version
-        self._digests: dict[Path, dict[str, str]] = {}  # by root: the digest of each file in order, by its path
+        # by root: the digest of each file in order, by its path
+        self._digests: dict[Path, dict[str, str]] = {}
         self._remembered: set[Path] = set()
 
     def knows_in_order(self, state: FileState) -> bool:
@@ -57,7 +59,8 @@ class Cache:
     def save(self) -> None:
         """Write what was remembered under each root; a root that cannot be written is left as it was."""
         for root in self._remembered:
-            with suppress(OSError):  # a cache is a shortcut: a run goes on without one
+            # a cache is a shortcut: a run goes on without one
+            with suppress(OSError):
                 self._write(root)
 
     def _write(self, root: Path) -> None:
@@ -71,7 +74,8 @@ class Cache:
             stored = root / _DIRECTORY / self._version / "in-order.json"
             try:
                 self._digests[root] = msgspec.json.decode(stored.read_bytes(), type=dict[str, str])
-            except (OSError, msgspec.DecodeError):  # none yet, or not one ordnung wrote: read every file again
+            except (OSError, msgspec.DecodeError):
+                # none yet, or not one ordnung wrote: read every file again
                 self._digests[root] = {}
         return self._digests[root]
 

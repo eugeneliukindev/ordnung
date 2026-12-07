@@ -63,9 +63,8 @@ class CommandFiles:
             found = ConfigFiles(self.config).find(self.show_settings)
             source = "the defaults" if found.source is None else shown(found.source)
             click.echo(f"# the settings of {shown(self.show_settings)}, from {source}")
-            table = msgspec.structs.replace(
-                found.for_file(self.show_settings).table, file_overrides=()
-            )  # laid in above
+            # the overrides are laid in already: printed again, they would read as set twice
+            table = msgspec.structs.replace(found.for_file(self.show_settings).table, file_overrides=())
             click.echo(msgspec.toml.encode(table).decode(), nl=False)
             return True
 

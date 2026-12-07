@@ -37,7 +37,8 @@ if TYPE_CHECKING:
 
 _FINAL = Annotated("typing*.Final")
 _FIXTURE = DecoratedBy("pytest.fixture", "pytest_asyncio.fixture")
-_DEPRECATED = DecoratedBy("*.deprecated", "deprecated")  # `warnings`, `typing_extensions` and the like
+# `warnings`, `typing_extensions` and the like
+_DEPRECATED = DecoratedBy("*.deprecated", "deprecated")
 _PROPERTY = ("property", "functools.cached_property")
 _FUNCTIONAL_CLASSES = ("typing*.TypedDict", "typing*.NamedTuple", "collections.namedtuple")
 _BINARY_OPERATORS = (
@@ -65,7 +66,8 @@ class BuiltinGroup:
     name: str
     parent: BuiltinGroup | None
     condition: Condition
-    variant_of: BuiltinGroup | None = None  # the group whose members of one kind of name it holds, as `_x` or `_x_`
+    # the group whose members of one kind of name it holds, as `_x` or `_x_`
+    variant_of: BuiltinGroup | None = None
 
     @property
     def depth(self) -> int:

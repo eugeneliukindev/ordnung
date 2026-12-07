@@ -30,7 +30,8 @@ class SourceError(Exception):
 
     def __init__(self, line: int, column: int, reason: str) -> None:
         """Take where the source fails to parse, the line from 1 and the column from 0, and why."""
-        super().__init__(line, column, reason)  # the arguments again, so a process can hand the error back
+        # the arguments again, so a process can hand the error back
+        super().__init__(line, column, reason)
 
         self.line = line
         self.column = column
@@ -73,7 +74,8 @@ class SourceFile:
         self._source = source
         self._lines = lines
         self._read = tuple(read)
-        self._bom = bom  # the mark of UTF-8 that starts the file, kept at its start
+        # the mark of UTF-8 that starts the file, kept at its start
+        self._bom = bom
 
         self.bodies = tuple(body.body for body in read)
 
@@ -132,8 +134,10 @@ class _ReadBody:
 
     body: Body
     code_parts: list[CodePart | CodeSection]
-    first: int  # the first line of its parts, the lines above them included
-    last: int  # the last line of its parts; the comments that end it, after them, stay where they are
+    # the first line of its parts, the lines above them included
+    first: int
+    # the last line of its parts; the comments that end it, after them, stay where they are
+    last: int
 
 
 class _Reader:
@@ -161,13 +165,15 @@ class _Reader:
         """The bodies of a module, each class inside a body before the body."""
         read = list(self._classes_in(module, ()))
         if module.body:
-            above = first_line(module.body[0]) - 1  # the lines above the first statement head the module: they stay
+            # the lines above the first statement head the module: they stay
+            above = first_line(module.body[0]) - 1
             read.append(self._body(module.body, above, owner=None, scope=self._scopes.module))
         return read
 
     def _classes_in(self, node: ast.AST, classes: tuple[str, ...]) -> Iterator[_ReadBody]:
         statements = (child for child in ast.iter_child_nodes(node) if not isinstance(child, ast.expr))
-        for child in statements:  # a class is made by a statement alone: no expression holds one
+        # a class is made by a statement alone: no expression holds one
+        for child in statements:
             inside = (*classes, child.name) if isinstance(child, ast.ClassDef) else classes
             yield from self._classes_in(child, inside)
             if isinstance(child, ast.ClassDef):
@@ -178,7 +184,8 @@ class _Reader:
     def _class(self, node: ast.ClassDef, name: str) -> _ReadBody | None:
         header_end = self._statement_lines.header_end(node)
         if header_end >= node.body[0].lineno:
-            return None  # a class on one line
+            # a class on one line
+            return None
         comment = self._lines.comment(header_end)
         if comment is not None and parse_pragma(comment) == "skip":
             return None
@@ -276,7 +283,8 @@ class _Writer:
         line = first
         for body, arrangement, body_groups in self._bodies:
             if body is writing or body.first < line or body.last > last:
-                continue  # the body written, before the lines asked, inside a body taken already, or past them
+                # the body written, before the lines asked, inside a body taken already, or past them
+                continue
             written += [self._lines.text(number) for number in range(line, body.first)]
             written += join(body.code_parts, arrangement, groups=body_groups, code_of=partial(self._lines_inside, body))
             line = body.last + 1
@@ -296,14 +304,16 @@ def _parse(text: bytes) -> tuple[ast.Module, SourceLines]:
     try:
         return ast.parse(ended), SourceLines(ended)
     except SyntaxError as error:
-        column = max((error.offset or 1) - 1, 0)  # from 0, as `offset` counts from 1
+        # from 0, as `offset` counts from 1
+        column = max((error.offset or 1) - 1, 0)
         raise SourceError(line=error.lineno or 1, column=column, reason=error.msg) from error
 
 
 def _part_of(code_parts: Sequence[CodePart | CodeSection], index: int, reader: MemberReader) -> Part:
     code_part = code_parts[index]
     if not isinstance(code_part, CodePart):
-        below = code_parts[index + 1]  # a section heads the part right below it
+        # a section heads the part right below it
+        below = code_parts[index + 1]
         line = below.first_statement.lineno if isinstance(below, CodePart) else 0
         return Part(member=None, is_section=True, line=line, column=0)
 

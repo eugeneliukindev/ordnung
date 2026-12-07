@@ -34,7 +34,8 @@ class ExitCode(IntEnum):
     """How a command ends."""
 
     OK = 0
-    VIOLATIONS = 1  # a violation left, or a module that would change
+    # a violation left, or a module that would change
+    VIOLATIONS = 1
     ERROR = 2
 
 
@@ -194,7 +195,8 @@ def format_(
     if not files.quiet and files.stdin_filename is None:
         changed = len(reordered.changed)
         summary = render_format_summary(changed, len(reordered.files) - changed, mode)
-        click.echo(summary, nl=False, err=mode is FormatMode.DIFF)  # under --diff stdout holds the patch alone
+        # under --diff stdout holds the patch alone
+        click.echo(summary, nl=False, err=mode is FormatMode.DIFF)
 
     left = mode is not FormatMode.WRITE and bool(reordered.changed)
     sys.exit(_exit_code(errors=reordered.errors, left=left))

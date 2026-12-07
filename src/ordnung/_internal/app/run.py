@@ -43,7 +43,8 @@ class InOrderCache(Protocol):
 class Selection:
     """The files a run reads: those under some paths, but what the patterns of the configs and the run leave out."""
 
-    paths: tuple[Path, ...]  # `.` when there is none
+    # `.` when there is none
+    paths: tuple[Path, ...]
     exclude: tuple[str, ...]
     extend_exclude: tuple[str, ...]
     force_exclude: bool
@@ -56,7 +57,8 @@ class ReorderedFile:
     path: Path
     source: bytes
     reordered: Reordered
-    output: bytes  # the reordered source, through the formatter when one is set and the order changed
+    # the reordered source, through the formatter when one is set and the order changed
+    output: bytes
 
     @property
     def changed(self) -> bool:
@@ -75,8 +77,10 @@ class FileError:
 
     path: Path
     reason: str
-    line: int | None = None  # from 1, where the source fails to parse
-    column: int | None = None  # from 1
+    # from 1, where the source fails to parse
+    line: int | None = None
+    # from 1
+    column: int | None = None
 
 
 class Run:
