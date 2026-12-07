@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING, override
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-type Annotated = ast.AnnAssign | ast.FunctionDef | ast.AsyncFunctionDef  # what an annotation annotates
-type Read = tuple[Access, list[Binding]]  # a read of a name, and the bindings it refers to
+# what an annotation annotates
+type Annotated = ast.AnnAssign | ast.FunctionDef | ast.AsyncFunctionDef
+# a read of a name, and the bindings it refers to
+type Read = tuple[Access, list[Binding]]
 
 _BUILTINS = frozenset(builtins.__dict__)
 
@@ -24,7 +26,8 @@ class ScopeKind(Enum):
 
     MODULE = auto()
     CLASS = auto()
-    FUNCTION = auto()  # a function, a lambda, or the lazy value of a `type` alias
+    # a function, a lambda, or the lazy value of a `type` alias
+    FUNCTION = auto()
     COMPREHENSION = auto()
 
 
@@ -33,8 +36,10 @@ class Binding:
     """A name bound in a scope: the line of what binds it, the line it is bound after, and the full name of an import."""
 
     line: int
-    bound_after: int  # the last line of a `def` or a `class`, which binds its name once it is made; else `line`
-    imported: str | None = None  # `os.path` of `import os.path as p`; `None` for a name the module defines
+    # the last line of a `def` or a `class`, which binds its name once it is made; else `line`
+    bound_after: int
+    # `os.path` of `import os.path as p`; `None` for a name the module defines
+    imported: str | None = None
 
 
 @dataclass(eq=False, slots=True)
@@ -43,7 +48,8 @@ class Scope:
 
     kind: ScopeKind
     parent: Scope | None
-    prefix: str  # what the qualified names of its names start with: `A.` in class `A`, `f.<locals>.` in `f`
+    # what the qualified names of its names start with: `A.` in class `A`, `f.<locals>.` in `f`
+    prefix: str
     bindings: defaultdict[str, list[Binding]] = field(default_factory=lambda: defaultdict(list))
     global_names: set[str] = field(default_factory=set[str])
     nonlocal_names: set[str] = field(default_factory=set[str])
@@ -74,7 +80,8 @@ class Access:
     name: str
     line: int
     scope: Scope
-    annotation_of: Annotated | None  # `None` out of an annotation
+    # `None` out of an annotation
+    annotation_of: Annotated | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +168,8 @@ def dotted_name(node: ast.expr) -> str | None:
             return None if head is None else f"{head}.{attribute}"
         case ast.Call(func=inner) | ast.Subscript(value=inner) | ast.Starred(value=inner):
             return dotted_name(inner)
-        case ast.Constant(value=None | True | False as constant):  # read as the names they are written as
+        # read as the names they are written as
+        case ast.Constant(value=None | True | False as constant):
             return str(constant)
         case _:
             return None
@@ -344,7 +352,8 @@ class _Visitor(ast.NodeVisitor):  # noqa: WPS214 - a hook for each node that bin
 
     def _comprehension(self, generators: list[ast.comprehension], *produced: ast.expr | None) -> None:
         first = generators[0]
-        self.visit(first.iter)  # the first iterable runs in the scope around
+        # the first iterable runs in the scope around
+        self.visit(first.iter)
         self._enter(ScopeKind.COMPREHENSION, "")
         self.visit(first.target)
         self._visit_all(first.ifs)

@@ -16,7 +16,8 @@ if TYPE_CHECKING:
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.member import Member
 
-type Rule = Callable[[Body], Iterable[Constraint]]  # its constraints over a body, each pointing forward
+# its constraints over a body, each pointing forward
+type Rule = Callable[[Body], Iterable[Constraint]]
 
 _ENUM_HOOKS = frozenset(("_generate_next_value_", "_ignore_"))
 
@@ -79,7 +80,8 @@ class EnumHooksFirst:
     `auto()` calls `_generate_next_value_` by no name, and `_ignore_` set after a name it lists is an error.
     """
 
-    members: Condition  # the members of the Enum, as against its other parts
+    # the members of the Enum, as against its other parts
+    members: Condition
 
     def __call__(self, body: Body) -> Iterator[Constraint]:
         """Each hook before each member below it."""
@@ -114,7 +116,8 @@ def barriers(body: Body) -> Iterator[Constraint]:
         following = min((other for other in stays if other > barrier), default=len(body.parts))
         yield from (Constraint(index, barrier, Reason.BARRIER) for index in range(previous + 1, barrier))
 
-        last = min(following, len(body.parts) - 1)  # up to the next barrier, or the end of the body
+        # up to the next barrier, or the end of the body
+        last = min(following, len(body.parts) - 1)
         yield from (Constraint(barrier, index, Reason.BARRIER) for index in range(barrier + 1, last + 1))
 
 

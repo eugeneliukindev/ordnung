@@ -54,7 +54,8 @@ class Formatter:
     """
 
     name: FormatterName
-    command: tuple[str, ...]  # all but the path and the `-` of stdin
+    # all but the path and the `-` of stdin
+    command: tuple[str, ...]
 
     def format(self, source: bytes, path: Path) -> bytes:
         """The source as the formatter writes it.
@@ -71,7 +72,8 @@ class Formatter:
         reason = completed.stderr.decode(errors="replace").strip()
         if completed.returncode != 0:
             raise FormatterError(formatter=self.name, reason=reason or f"exit code {completed.returncode}")
-        if source.strip() and not completed.stdout.strip():  # written as it is, the file would be lost
+        # written as it is, the file would be lost
+        if source.strip() and not completed.stdout.strip():
             raise FormatterError(formatter=self.name, reason="it gave nothing back")
 
         return completed.stdout
@@ -86,7 +88,7 @@ def find_formatter(name: FormatterName) -> Formatter | None:
         case FormatterName.NONE:
             return None
         case FormatterName.RUFF:
-            # ruff excludes a file from stdin only when told to, as ruff check and ruff format do with files given
+            # ruff applies its `exclude` to a file read from stdin only when told to
             return Formatter(name, (_ruff(), "format", "--force-exclude"))
         case FormatterName.BLACK:
             # black applies the `force-exclude` of its config to stdin by itself, and takes no flag for it
@@ -100,7 +102,8 @@ def _ruff() -> str:
     name = FormatterName.RUFF
 
     if importlib.util.find_spec(name) is not None:
-        find = getattr(importlib.import_module(name), "find_ruff_bin", None)  # public from ruff 0.16
+        # public from ruff 0.16
+        find = getattr(importlib.import_module(name), "find_ruff_bin", None)
         if find is not None:
             return str(find())
 

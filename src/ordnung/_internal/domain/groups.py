@@ -37,7 +37,8 @@ if TYPE_CHECKING:
 
 _FINAL = Annotated("typing*.Final")
 _FIXTURE = DecoratedBy("pytest.fixture", "pytest_asyncio.fixture")
-_DEPRECATED = DecoratedBy("*.deprecated", "deprecated")  # `warnings`, `typing_extensions` and the like
+# `warnings`, `typing_extensions` and the like
+_DEPRECATED = DecoratedBy("*.deprecated", "deprecated")
 _PROPERTY = ("property", "functools.cached_property")
 _FUNCTIONAL_CLASSES = ("typing*.TypedDict", "typing*.NamedTuple", "collections.namedtuple")
 _BINARY_OPERATORS = (
@@ -64,8 +65,9 @@ class BuiltinGroup:
 
     name: str
     parent: BuiltinGroup | None
-    condition: Condition  # what sets the group apart from its parent
-    variant_of: BuiltinGroup | None = None  # the group whose members of one kind of name it holds, as `_x` or `_x_`
+    condition: Condition
+    # the group whose members of one kind of name it holds, as `_x` or `_x_`
+    variant_of: BuiltinGroup | None = None
 
     @property
     def depth(self) -> int:
@@ -82,12 +84,10 @@ class BuiltinGroup:
 _DOCSTRING = BuiltinGroup(name="docstring", parent=None, condition=Is(Statement.DOCSTRING))
 _PRIVATE = Visible(Visibility.PRIVATE, Visibility.MANGLED)
 
-# Of a module.
 _IMPORT = BuiltinGroup(name="import", parent=None, condition=Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK))
 _FUTURE_IMPORT = BuiltinGroup(name="future-import", parent=_IMPORT, condition=Named("__future__"))
 _TYPE_CHECKING = BuiltinGroup(name="type-checking", parent=_IMPORT, condition=Is(Statement.TYPE_CHECKING_BLOCK))
 
-# Variables.
 _MODULE_VARIABLE = BuiltinGroup(
     name="variable",
     parent=None,
@@ -145,7 +145,6 @@ APP = BuiltinGroup(
     ),
 )
 
-# Classes.
 _CLASS = BuiltinGroup(name="class", parent=None, condition=Is(Statement.CLASS) | Assigned(*_FUNCTIONAL_CLASSES))
 _PROTOCOL = BuiltinGroup(name="protocol", parent=_CLASS, condition=Inherits("typing*.Protocol"))
 ENUM = BuiltinGroup(name="enum", parent=_CLASS, condition=Inherits("enum.*Enum", "enum.*Flag"))
@@ -172,7 +171,6 @@ _ABSTRACT_CLASS = BuiltinGroup(
 )
 _METACLASS = BuiltinGroup(name="metaclass", parent=_CLASS, condition=Inherits("type", "abc.ABCMeta", "enum.EnumType"))
 
-# Functions.
 _FUNCTION = BuiltinGroup(name="function", parent=None, condition=Is(Statement.FUNCTION))
 _DUNDER_FUNCTION = BuiltinGroup(name="dunder-function", parent=_FUNCTION, condition=Visible(Visibility.DUNDER))
 _FIXTURE_FUNCTION = BuiltinGroup(name="fixture", parent=_FUNCTION, condition=_FIXTURE)
@@ -223,11 +221,9 @@ _MODULE_PRIVATE = tuple(
 
 MODULE_GROUPS = (
     _DOCSTRING,
-    # Imports.
     _IMPORT,
     _FUTURE_IMPORT,
     _TYPE_CHECKING,
-    # Variables.
     _MODULE_VARIABLE,
     _DUNDER_VARIABLE,
     _TYPE_ALIAS,
@@ -237,7 +233,6 @@ MODULE_GROUPS = (
     _ALIAS,
     LOGGER,
     APP,
-    # Classes.
     _CLASS,
     _PROTOCOL,
     ENUM,
@@ -247,7 +242,6 @@ MODULE_GROUPS = (
     _DATACLASS,
     _ABSTRACT_CLASS,
     _METACLASS,
-    # Functions.
     _FUNCTION,
     _DUNDER_FUNCTION,
     _FIXTURE_FUNCTION,
@@ -258,7 +252,6 @@ MODULE_GROUPS = (
     *_MODULE_PRIVATE,
 )
 
-# Of a class.
 _SPECIAL = Visible(Visibility.DUNDER, Visibility.SUNDER)
 # a member of a class whose place among the others is part of what the class is
 IS_FIELD = (
@@ -267,7 +260,6 @@ IS_FIELD = (
 # `title = property(_get)` and `__iter__ = values` are methods written as assignments
 _IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | RefersToMember())
 
-# Fields and variables.
 _FIELD = BuiltinGroup(name="field", parent=None, condition=IS_FIELD)
 _CLASS_VARIABLE = BuiltinGroup(
     name="class-variable",
@@ -285,7 +277,6 @@ _CLASS_CONSTANT = BuiltinGroup(name="constant", parent=_CLASS_VARIABLE, conditio
 
 _NESTED_CLASS = BuiltinGroup(name="nested-class", parent=None, condition=Is(Statement.CLASS))
 
-# Methods.
 _METHOD = BuiltinGroup(
     name="method",
     parent=None,
@@ -365,14 +356,12 @@ _CLASS_MANGLED = tuple(
 
 CLASS_GROUPS = (
     _DOCSTRING,
-    # Fields and variables.
     _FIELD,
     _CLASS_VARIABLE,
     _CLASS_DUNDER_VARIABLE,
     _SUNDER_VARIABLE,
     _CLASS_CONSTANT,
     _NESTED_CLASS,
-    # Methods.
     _METHOD,
     _DUNDER_METHOD,
     *_DUNDER_GROUPS,

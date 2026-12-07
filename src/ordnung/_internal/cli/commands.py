@@ -34,8 +34,9 @@ class ExitCode(IntEnum):
     """How a command ends."""
 
     OK = 0
-    VIOLATIONS = 1  # a violation left, or a module that would change
-    ERROR = 2  # a module that is no Python, a wrong argument, a bug
+    # a violation left, or a module that would change
+    VIOLATIONS = 1
+    ERROR = 2
 
 
 class _RunError(click.ClickException):
@@ -49,7 +50,7 @@ class CheckMode(StrEnum):
 
     REPORT = "report"
     FIX = "fix"
-    DIFF = "diff"  # changes nothing, prints what `--fix` would change; it wins over `--fix`
+    DIFF = "diff"
 
     @classmethod
     def of(cls, *, fix: bool, diff: bool) -> CheckMode:
@@ -194,7 +195,8 @@ def format_(
     if not files.quiet and files.stdin_filename is None:
         changed = len(reordered.changed)
         summary = render_format_summary(changed, len(reordered.files) - changed, mode)
-        click.echo(summary, nl=False, err=mode is FormatMode.DIFF)  # under --diff stdout holds the patch alone
+        # under --diff stdout holds the patch alone
+        click.echo(summary, nl=False, err=mode is FormatMode.DIFF)
 
     left = mode is not FormatMode.WRITE and bool(reordered.changed)
     sys.exit(_exit_code(errors=reordered.errors, left=left))
@@ -214,7 +216,7 @@ def groups(path: Path, config: Path | None) -> None:
     reordered = files.reorder()
     if reordered.errors:
         sys.exit(ExitCode.ERROR)
-    reordered_file = reordered.files[0]  # the one file named
+    reordered_file = reordered.files[0]
     click.echo(render_groups(reordered_file.path, reordered_file.source, reordered_file.reordered.placements), nl=False)
 
 

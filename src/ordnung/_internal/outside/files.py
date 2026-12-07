@@ -26,7 +26,7 @@ class Files:
         self._excluded = pathspec.GitIgnoreSpec.from_lines(exclude)
         self._root = root
         self._gitignore = gitignore
-        self._ignored_by: dict[Path, pathspec.GitIgnoreSpec | None] = {}  # the `.gitignore` of each directory read
+        self._ignored_by: dict[Path, pathspec.GitIgnoreSpec | None] = {}
 
     def find(self, paths: Iterable[Path], *, force_exclude: bool) -> Iterator[Path]:
         """The Python files under the paths, in order; a file named outright is read unless `force_exclude`."""

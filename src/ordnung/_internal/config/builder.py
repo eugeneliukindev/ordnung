@@ -495,7 +495,6 @@ def _laid_over(table: SettingsTable, override: FileOverrideTable) -> SettingsTab
         if field not in {"files", "module", "class_"} and (value := getattr(override, field)) is not None
     }
 
-    # the groups add to those of the config, as those of the config to those of the preset
     if override.module is not None:
         changes["module"] = msgspec.structs.replace(
             table.module,

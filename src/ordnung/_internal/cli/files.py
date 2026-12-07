@@ -49,13 +49,13 @@ class CommandFiles:
 
     stdin_filename: Path | None = None
     config: Path | None = None
-    formatter: FormatterName | None = None  # in place of the formatter of the config
+    formatter: FormatterName | None = None
 
     show_settings: Path | None = None
     show_files: bool = False
     quiet: bool = False
     verbose: bool = False
-    cache: bool = True  # whether a file found in order before is left unread
+    cache: bool = True
 
     def shown_instead(self) -> bool:
         """Print the settings of a file or the files to read, when asked to; whether it printed either."""
@@ -63,9 +63,8 @@ class CommandFiles:
             found = ConfigFiles(self.config).find(self.show_settings)
             source = "the defaults" if found.source is None else shown(found.source)
             click.echo(f"# the settings of {shown(self.show_settings)}, from {source}")
-            table = msgspec.structs.replace(
-                found.for_file(self.show_settings).table, file_overrides=()
-            )  # laid in above
+            # the overrides are laid in already: printed again, they would read as set twice
+            table = msgspec.structs.replace(found.for_file(self.show_settings).table, file_overrides=())
             click.echo(msgspec.toml.encode(table).decode(), nl=False)
             return True
 

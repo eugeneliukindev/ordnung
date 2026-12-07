@@ -45,7 +45,8 @@ class Sort(StrEnum):
 
     SOURCE = "source"
     NAME = "name"
-    CALLS = "calls"  # each member above what it calls, as a newspaper reads: the story, then the details
+    # each member above what it calls, as a newspaper reads: the story, then the details
+    CALLS = "calls"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,7 +55,8 @@ class UserGroup:
 
     name: str
     condition: Condition
-    sort: Sort | None = None  # the sort of the order when not set
+    # the sort of the order when not set
+    sort: Sort | None = None
 
     def fits(self, member: Member) -> bool:
         """Whether a member is of the group."""
@@ -110,7 +112,8 @@ class Order:
                     self._listed[place] = index
                 case AnyPrivate():
                     any_private.append((index, place))
-                case _:  # `*`, the one place left
+                # `*`, the one place left
+                case _:
                     self._rest = index
 
         # the narrower place first, so `mangled` takes `__x` before `private` does
@@ -158,7 +161,8 @@ class Order:
 class ClassOrder:
     """The order of the members of a class, and what an assignment with no annotation is in it."""
 
-    name: str | None  # the name of the order of some classes; `None` for the order of `[class]`
+    # the name of the order of some classes; `None` for the order of `[class]`
+    name: str | None
     order: Order
     assignments_are_fields: bool
 

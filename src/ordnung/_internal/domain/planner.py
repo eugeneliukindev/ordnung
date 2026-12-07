@@ -50,7 +50,8 @@ class Move:
     group: str
     line: int
     column: int
-    after: str | None  # the name of the member it must follow; `None` when it must come first
+    # the name of the member it must follow; `None` when it must come first
+    after: str | None
     after_group: str | None
 
 
@@ -58,9 +59,12 @@ class Move:
 class Hold:
     """Why a member stays below a member of a group that comes after its own: that member, and the rule."""
 
-    after: str  # the name of the member it stays after; empty for a barrier
-    after_group: str  # `barrier` or `section` for a unit that stays or a comment that heads a section
-    line: int  # of what it stays after; of the member below it for a section
+    # the name of the member it stays after; empty for a barrier
+    after: str
+    # `barrier` or `section` for a unit that stays or a comment that heads a section
+    after_group: str
+    # of what it stays after; of the member below it for a section
+    line: int
     reason: Reason
 
 
@@ -68,11 +72,15 @@ class Hold:
 class Placement:
     """A member as ordnung places it: its body, its group, and what holds it, if anything."""
 
-    owner: Owner | None  # `None` in the module
-    order: str | None  # the name of the order of some classes that orders the class; `None` for `class.group-order`
+    # `None` in the module
+    owner: Owner | None
+    # the name of the order of some classes that orders the class; `None` for `class.group-order`
+    order: str | None
     line: int
-    name: str  # empty for a barrier
-    group: str  # `barrier` for a unit that stays where it is
+    # empty for a barrier
+    name: str
+    # `barrier` for a unit that stays where it is
+    group: str
     hold: Hold | None
 
 
@@ -80,9 +88,13 @@ class Placement:
 class Plan:
     """What is decided for a body: the arrangement of its parts, the members that move, and where each goes."""
 
-    arrangement: tuple[int, ...]  # the indices of the parts of the body, in the order decided
+    # the indices of the parts of the body, in the order decided
+    arrangement: tuple[int, ...]
+    # of each part, the index of the place of its group; `None` for a barrier
+    groups: tuple[int | None, ...]
     moves: tuple[Move, ...]
-    placements: tuple[Placement, ...]  # in the order of the source
+    # in the order of the source
+    placements: tuple[Placement, ...]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -91,7 +103,8 @@ class Planner:
 
     module_order: Order
     class_orders: ClassOrders
-    registers: Condition  # a member whose decorator may register it
+    # a member whose decorator may register it
+    registers: Condition
 
     def plan(self, body: Body) -> Plan:
         """The plan of a body, its classes and the members that need each other at import kept apart."""
@@ -170,7 +183,8 @@ def _topological_order(  # noqa: WPS210 - the sort and the heap of what is free,
 
 def _longest_increasing(sequence: Sequence[int]) -> set[int]:
     """The numbers of a longest increasing subsequence."""
-    tails: list[int] = []  # the position in `sequence` of the smallest tail of a run of each length
+    # the position in `sequence` of the smallest tail of a run of each length
+    tails: list[int] = []
     previous: list[int | None] = [None for _ in sequence]
     for position, number in enumerate(sequence):
         length = bisect.bisect_left(tails, number, key=sequence.__getitem__)
@@ -197,6 +211,7 @@ def _plan_of(body: Body, order: Order, rules: Sequence[Rule], *, order_name: str
 
     return Plan(
         arrangement=tuple(ordered),
+        groups=tuple(None if ranked is None else ranked.rank.index for ranked in ranks),
         moves=tuple(_moves(body, ranks, ordered)),
         placements=tuple(_placements(body, ranks, constraints, order_name=order_name)),
     )
@@ -318,7 +333,8 @@ def _calls_first(  # noqa: WPS210 - the groups, who reads whom, and the walk dow
         for index, ranked in enumerate(ranks)
         if ranked is not None and ranked.rank.sort is Sort.CALLS
     }
-    read: dict[int, list[int]] = defaultdict(list)  # by a member, those of its group it reads
+    # by a member, those of its group it reads
+    read: dict[int, list[int]] = defaultdict(list)
     for definer, user in sorted(reads):
         if definer in group_of and group_of[definer] == group_of.get(user):
             read[user].append(definer)
@@ -342,7 +358,8 @@ def _calls_first(  # noqa: WPS210 - the groups, who reads whom, and the walk dow
 
 def _key(ranked: _Ranked | None, *, early: int, position: int) -> _Key:
     if ranked is None:
-        return (-1, -1, "", position)  # a barrier: when it is free, all before it went and none after it is free
+        # a barrier: when it is free, all before it went and none after it is free
+        return (-1, -1, "", position)
 
     name = ranked.member.name if ranked.rank.sort is Sort.NAME else ""
     return (early, ranked.rank.index, name, position)

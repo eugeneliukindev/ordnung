@@ -25,7 +25,8 @@ The commands are in [Use](../getting-started.md). Their options:
 | `--no-cache` | both | reads every file, also those found in order before |
 
 ordnung remembers the files it found in order in `.ordnung_cache`, in the directory of the config, and does not read
-them again until they or their settings change. The directory holds a `.gitignore` of its own, so git leaves it out.
+them again until they or their settings change. The directory holds a `.gitignore` of its own, so git leaves it out,
+and a `CACHEDIR.TAG`, so backups do; each run keeps the files of its own version alone.
 
 | Exit code | When |
 | --- | --- |

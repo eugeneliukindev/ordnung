@@ -20,8 +20,9 @@ type Written = tuple[ast.stmt, ...]
 class MemberReader:
     """Reads the members of one body."""
 
-    qualified_names: Callable[[ast.expr, int], Sequence[str]]  # of a node read on a line, in the scope of the body
-    member_names: frozenset[str]  # the names the body defines
+    # of a node read on a line, in the scope of the body
+    qualified_names: Callable[[ast.expr, int], Sequence[str]]
+    member_names: frozenset[str]
 
     def read(self, written: Written) -> Member:
         """The member the statements of a part start with, which names it."""

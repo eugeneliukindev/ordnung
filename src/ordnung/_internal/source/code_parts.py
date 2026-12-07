@@ -29,8 +29,10 @@ class SectionComments(StrEnum):
 class Line:
     """A line between statements: blank, or a comment alone."""
 
-    text: bytes  # as written, with its end
-    comment: str | None  # `None` for a blank line
+    # as written, with its end
+    text: bytes
+    # `None` for a blank line
+    comment: str | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -38,10 +40,14 @@ class Stretch:
     """Statements as written: the lines above them, their own lines, and the comments on the lines that name them."""
 
     written: Written
-    leading: tuple[Line, ...]  # the blank and comment lines between the statements above and these
-    first: int  # their first line, the first decorator of a definition; from 1
-    last: int  # their last line, with the comments that end a block of theirs
-    naming_comments: tuple[str, ...]  # at the end of a decorator, of the `def` or `class`, or of a simple statement
+    # the blank and comment lines between the statements above and these
+    leading: tuple[Line, ...]
+    # their first line, the first decorator of a definition; from 1
+    first: int
+    # their last line, with the comments that end a block of theirs
+    last: int
+    # at the end of a decorator, of the `def` or `class`, or of a simple statement
+    naming_comments: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +55,9 @@ class CodePart:
     """Statements that move together, with the lines above the first of them."""
 
     stretches: tuple[Stretch, ...]
-    is_barrier: bool  # it stays where it is, and nothing passes it
-    headed: int = 0  # how many leading lines of the first stretch head a section, which keeps them in place
+    is_barrier: bool
+    # how many leading lines of the first stretch head a section, which keeps them in place
+    headed: int = 0
 
     @property
     def bound_names(self) -> set[str]:
@@ -93,14 +100,16 @@ def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the parts 
     parts: Sequence[CodePart | CodeSection],
     arrangement: Sequence[int],
     *,
+    groups: Sequence[int | None],
     code_of: Callable[[Stretch], list[bytes]],
 ) -> list[bytes]:
     """The lines of a body with its parts and sections in their `arrangement`: indices of `parts`.
 
     `code_of` gives the lines of a stretch, the bodies inside it written in their arrangements. The lines of a section
     go above the statements that follow it. The blank lines above a part stay at its place in the body and its comments
-    go with it; a definition next to a new neighbour gets the blank lines the definitions of the body have. A part
-    below the part that was above it in the source, or first as it was, keeps its lines.
+    go with it; a definition next to a new neighbour gets the blank lines the definitions of the body have, and a part
+    next to a new neighbour of another of `groups`, any key for each part and `None` for one of no group, a blank line
+    at least. A part below the part that was above it in the source, or first as it was, keeps its lines.
     """
     code_parts = [part for part in parts if isinstance(part, CodePart)]
     above = {id(part): code_parts[index - 1] if index else None for index, part in enumerate(code_parts)}
@@ -109,10 +118,13 @@ def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the parts 
     definition_gap = max((gap for is_definition, gap in gaps if is_definition), key=len, default=None)
     if definition_gap is None:
         definition_gap = max((gap for _, gap in gaps), key=len, default=())
+    # none in a body with no blank line
+    blank_line = next(((line,) for _, gap in gaps for line in gap), ())
 
     written: list[bytes] = []
     heading: tuple[Line, ...] = ()
     placed: list[CodePart] = []
+    placed_at: list[int] = []
     for position in arrangement:
         part = parts[position]
         if isinstance(part, CodeSection):
@@ -127,6 +139,8 @@ def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the parts 
             gap = _gap(part)
         elif previous and not heading and (_is_definition(part) or _is_definition(previous, last=True)):
             gap = max(gap, definition_gap, key=len)
+        elif previous and not heading and _of_two_groups(groups[position], groups[placed_at[-1]]):
+            gap = max(gap, blank_line, key=len)
 
         kept = above[id(part)] is previous and not heading
         leading = first.leading if kept else (*heading, *gap, *own[len(_gap(part)) :])
@@ -138,6 +152,7 @@ def join(  # noqa: WPS210, WPS231 - the places, their blank lines and the parts 
 
         heading = ()
         placed.append(part)
+        placed_at.append(position)
     return written
 
 
@@ -170,6 +185,11 @@ def _gap(part: CodePart) -> tuple[Line, ...]:
     return own[:comment]
 
 
+def _of_two_groups(group: int | None, other: int | None) -> bool:
+    """Whether two neighbours are of two groups; a part of no group, as a barrier, is of none."""
+    return group is not None and other is not None and group != other
+
+
 def _is_definition(part: CodePart, *, last: bool = False) -> bool:
     written = part.stretches[-1 if last else 0].written
     return len(written) == 1 and isinstance(written[0], ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
@@ -200,7 +220,8 @@ def _stays(stretch: Stretch, *, switched_off: bool, first: bool) -> bool:
         case Statement.OTHER:
             return True
         case Statement.DOCSTRING:
-            return not first  # a string elsewhere reads as a comment of its place
+            # a string elsewhere reads as a comment of its place
+            return not first
         case _:
             return False
 

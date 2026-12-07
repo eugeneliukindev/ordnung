@@ -11,7 +11,7 @@ class Statement(Enum):
 
     DOCSTRING = auto()
     IMPORT = auto()
-    TYPE_CHECKING_BLOCK = auto()  # `if TYPE_CHECKING:`
+    TYPE_CHECKING_BLOCK = auto()
     MAIN = auto()
 
     ASSIGNMENT = auto()
@@ -21,7 +21,8 @@ class Statement(Enum):
     FUNCTION = auto()
     CLASS = auto()
 
-    OTHER = auto()  # code that runs for its effect: it stays where it is
+    # code that runs for its effect: it stays where it is
+    OTHER = auto()
 
 
 class Visibility(StrEnum):
@@ -43,27 +44,33 @@ class Member:
     """
 
     statement: Statement
-    name: str = ""  # an import is named by its module, a docstring by nothing
+    # an import is named by its module, a docstring by nothing
+    name: str = ""
 
     decorators: frozenset[str] = frozenset()
     bases: frozenset[str] = frozenset()
     metaclass: str = ""
 
-    annotation: str = ""  # of `x: Final[int]`, `typing.Final`
-    value: str = ""  # what is called, subscripted or named on the right of an assignment
+    # of `x: Final[int]`, `typing.Final`
+    annotation: str = ""
+    # what is called, subscripted or named on the right of an assignment
+    value: str = ""
 
     is_async: bool = False
-    refers_to_member: bool = False  # the value is the name of another member of the body: an alias
-    calls: bool = False  # the value calls something as the module is imported
-    passes_module_name: bool = False  # the value passes `__name__` to a call, which may import the module itself
-    assignments_are_fields: bool = False  # of the body: an Enum, or an order of some classes that says so
+    refers_to_member: bool = False
+    calls: bool = False
+    # the value passes `__name__` to a call, which may import the module itself
+    passes_module_name: bool = False
+    # of the body: an Enum, or an order of some classes that says so
+    assignments_are_fields: bool = False
 
     @property
     def visibility(self) -> Visibility:
         """The visibility of the name; a member with no name is public."""
         name = self.name
 
-        if name.startswith("__") and name.endswith("__") and name[2:-2]:  # something between the underscores
+        # something between the underscores
+        if name.startswith("__") and name.endswith("__") and name[2:-2]:
             return Visibility.DUNDER
         if name.startswith("__"):
             return Visibility.MANGLED

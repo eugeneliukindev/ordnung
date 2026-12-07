@@ -12,10 +12,14 @@ from ordnung._internal.outside.formatters import FormatterName
 from ordnung._internal.source.code_parts import SectionComments
 from ordnung._internal.source.file import TargetVersion
 
-PRESET_ORDER = "..."  # in a `group-order`: the places of the preset it does not list, in their order
-NAME_SLOT = "name:"  # `name:save` in a `group-order`: a group of that one name, with no table
-REST = "*"  # in a `group-order`: the members of no group it lists
-EXCLUDE = (  # what ruff leaves out by default: tools, caches and environments
+# in a `group-order`: the places of the preset it does not list, in their order
+PRESET_ORDER = "..."
+# `name:save` in a `group-order`: a group of that one name, with no table
+NAME_SLOT = "name:"
+# in a `group-order`: the members of no group it lists
+REST = "*"
+# the tools, caches and environments left out by default
+EXCLUDE = (
     ".bzr",
     ".direnv",
     ".eggs",
@@ -120,7 +124,8 @@ class GroupTable(_Table, frozen=True, omit_defaults=True):
     value: tuple[str, ...] = ()
     is_async: bool | None = msgspec.field(default=None, name="async")
 
-    sort: Sort | None = None  # the sort of the settings when not set
+    # the sort of the settings when not set
+    sort: Sort | None = None
 
 
 class NestedOrderTable(_Table, frozen=True, omit_defaults=True):
@@ -128,13 +133,15 @@ class NestedOrderTable(_Table, frozen=True, omit_defaults=True):
 
     group: str
     group_order: tuple[str | NestedOrderTable, ...]
-    sort: Sort | None = None  # that of the order around it when not set
+    # that of the order around it when not set
+    sort: Sort | None = None
 
 
 class ModuleTable(_Table, frozen=True, omit_defaults=True):
     """The order of the members of a module, and the groups of the user it may list."""
 
-    group_order: tuple[str | NestedOrderTable, ...] | None = None  # `None`: that of the preset
+    # `None`: that of the preset
+    group_order: tuple[str | NestedOrderTable, ...] | None = None
     groups: dict[str, GroupTable] = msgspec.field(default_factory=dict[str, GroupTable])
 
 
@@ -155,14 +162,16 @@ class ClassOrderTable(_Table, frozen=True, omit_defaults=True):
 
     match: MatchTable
     group_order: tuple[str | NestedOrderTable, ...]
-    name: str | None = None  # how a report names it; `None`: by its place in `class.overrides`
+    # how a report names it; `None`: by its place in `class.overrides`
+    name: str | None = None
     plain_assignments: PlainAssignments = PlainAssignments.CLASS_VARIABLE
 
 
 class ClassTable(_Table, frozen=True, omit_defaults=True):
     """The order of the members of a class, the groups of the user it may list, and the orders of some classes."""
 
-    group_order: tuple[str | NestedOrderTable, ...] | None = None  # `None`: that of the preset
+    # `None`: that of the preset
+    group_order: tuple[str | NestedOrderTable, ...] | None = None
     groups: dict[str, GroupTable] = msgspec.field(default_factory=dict[str, GroupTable])
     builtin: tuple[BuiltinOrder, ...] = ()
     # `class.overrides` of the config; the first whose `match` fits a class wins
@@ -177,9 +186,10 @@ class SettingsTable(_Table, frozen=True):
 
     target_version: TargetVersion = TargetVersion.PY312
 
-    exclude: tuple[str, ...] = EXCLUDE  # patterns of `.gitignore`
+    # patterns of `.gitignore`
+    exclude: tuple[str, ...] = EXCLUDE
     extend_exclude: tuple[str, ...] = ()
-    respect_gitignore: bool = True  # what `.gitignore` files ignore is left out too
+    respect_gitignore: bool = True
 
     section_comments: SectionComments = SectionComments.BARRIER
     sort: Sort = Sort.SOURCE

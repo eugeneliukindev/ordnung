@@ -65,7 +65,8 @@ class BuiltinOrderTables:
     order: ClassOrderTable
 
 
-@cache  # the same tables for every file of a run
+# the same tables for every file of a run
+@cache
 def preset_of(preset: Preset) -> PresetTables:
     """The groups and the orders of a preset."""
     match preset:
@@ -148,7 +149,8 @@ def preset_of(preset: Preset) -> PresetTables:
             assert_never(preset)
 
 
-@cache  # the same tables for every file of a run
+# the same tables for every file of a run
+@cache
 def builtin_order_of(name: BuiltinOrder) -> BuiltinOrderTables:  # noqa: WPS212 - a return for each order
     """A built-in order of classes and the groups it brings."""
     match name:
@@ -245,7 +247,8 @@ def builtin_order_of(name: BuiltinOrder) -> BuiltinOrderTables:  # noqa: WPS212 
                         "hybrids",
                         *_METHODS,
                     ),
-                    plain_assignments=PlainAssignments.FIELD,  # `id = Column(Integer)`: a column all the same
+                    # `id = Column(Integer)`: a column all the same
+                    plain_assignments=PlainAssignments.FIELD,
                 ),
             )
 

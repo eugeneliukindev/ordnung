@@ -32,7 +32,8 @@ class Rule:
     body_kind: BodyKind
     code: str
     summary: str
-    explanation: str  # paragraphs parted by a blank line, each one line, wrapped as it is printed
+    # paragraphs parted by a blank line, each one line, wrapped as it is printed
+    explanation: str
 
 
 RULES = (
@@ -64,8 +65,8 @@ class FormatMode(StrEnum):
     """What `ordnung format` does with the files it reorders."""
 
     WRITE = "write"
-    CHECK = "check"  # changes nothing, names the files that would change
-    DIFF = "diff"  # changes nothing, prints the diff
+    CHECK = "check"
+    DIFF = "diff"
 
     @classmethod
     def of(cls, *, check: bool, diff: bool) -> FormatMode:
@@ -100,7 +101,8 @@ class Violation:
 
     path: str
     move: Move
-    text: str  # the line of the source the member starts on
+    # the line of the source the member starts on
+    text: str
 
     @property
     def code(self) -> str:

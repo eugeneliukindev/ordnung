@@ -19,9 +19,10 @@ if TYPE_CHECKING:
 
 # a document of TOML, as tomllib reads it: what is in it is checked where it is read
 type Document = Mapping[str, object]
-_NAMES = ("ordnung.toml", ".ordnung.toml", "pyproject.toml")  # in one directory, the first found wins
+# in one directory, the first found wins
+_NAMES = ("ordnung.toml", ".ordnung.toml", "pyproject.toml")
 _PYPROJECT = "pyproject.toml"
-_LOWER_BOUND = re.compile(r"^\s*(>=|>|~=|==)\s*3\.(?P<minor>\d+)")  # of a specifier of `requires-python`
+_LOWER_BOUND = re.compile(r"^\s*(>=|>|~=|==)\s*3\.(?P<minor>\d+)")
 _ERROR_PLACE = re.compile(r"^(?P<reason>.*) - at `\$\.?(?P<key>[^`]*)`$", re.DOTALL)
 
 
@@ -42,8 +43,10 @@ class ConfigFile:
     """A file of the config: its settings, and where they come from."""
 
     builder: SettingsBuilder
-    root: Path  # the directory the patterns of `exclude` and of the overrides start from
-    source: Path | None  # the file read; `None` for the defaults
+    # the directory the patterns of `exclude` and of the overrides start from
+    root: Path
+    # the file read; `None` for the defaults
+    source: Path | None
 
     @property
     def table(self) -> SettingsTable:
@@ -187,7 +190,8 @@ def _read(path: Path) -> SettingsBuilder | None:
     if mistake is not None:
         raise ConfigError(path=path, key=f"{prefix}{mistake.key}", reason=mistake.reason)
 
-    if "target-version" in cast("Document", written):  # msgspec took it: a table
+    # msgspec took it: a table
+    if "target-version" in cast("Document", written):
         return builder
     requires = (
         _requires_in(document, path) if path.name == _PYPROJECT else _read_requires_python(path.parent / _PYPROJECT)

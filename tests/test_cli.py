@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner, Result
 
+from ordnung import __version__
 from ordnung._internal.cli.commands import commands, main
 from ordnung._internal.core.reorder import reorder
 
@@ -356,6 +357,31 @@ def test_broken_cache_is_written_again(project: Path) -> None:
 
     assert (list(json.loads(entries.read_text())), (project / ".ordnung_cache" / ".gitignore").exists()) == (
         ["clean.py"],
+        True,
+    )
+
+
+def test_cache_forgets_removed_file(project: Path) -> None:
+    _run("check")
+    (project / "clean.py").rename(project / "renamed.py")
+
+    _run("check")
+
+    entries = next((project / ".ordnung_cache").rglob("in-order.json"))
+    assert list(json.loads(entries.read_text())) == ["renamed.py"]
+
+
+def test_cache_of_other_version_is_removed(project: Path) -> None:
+    (project / ".ordnung_cache" / "0.0.1").mkdir(parents=True)
+
+    _run("check")
+
+    cache = project / ".ordnung_cache"
+    assert (
+        sorted(path.name for path in cache.iterdir()),
+        (cache / "CACHEDIR.TAG").read_text().startswith("Signature: 8a477f597d28d172789f06886806bc55"),
+    ) == (
+        sorted([".gitignore", "CACHEDIR.TAG", __version__]),
         True,
     )
 
