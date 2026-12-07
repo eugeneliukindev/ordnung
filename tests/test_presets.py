@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import textwrap
 import tomllib
 from pathlib import Path
 
@@ -10,11 +11,12 @@ import msgspec
 import pytest
 
 from ordnung._internal.config.files import read_config_file
-from ordnung._internal.config.presets import preset_of
-from ordnung._internal.config.schema import Preset, SettingsTable
+from ordnung._internal.config.presets import builtin_order_of, preset_of
+from ordnung._internal.config.schema import BuiltinOrder, ClassOrderTable, GroupTable, Preset, SettingsTable
 from ordnung._internal.core.reorder import reorder
 
 PRESETS = Path(__file__).parent.parent / "docs" / "presets.md"
+SOME_CLASSES = Path(__file__).parent.parent / "docs" / "guide" / "some-classes.md"
 
 # every kind of member of a class, out of every order the presets know
 SHUFFLED = '''import abc
@@ -115,6 +117,22 @@ def test_docs_write_each_preset_out(preset: Preset) -> None:
     written = msgspec.convert(tomllib.loads(block["toml"])["tool"]["ordnung"], SettingsTable)
 
     assert (written.module, written.class_) == (preset_of(preset).module, preset_of(preset).class_)
+
+
+@pytest.mark.parametrize("order", [pytest.param(order, id=order.value) for order in BuiltinOrder])
+def test_docs_write_each_builtin_order_out(order: BuiltinOrder) -> None:
+    pattern = rf'\?\?\? example "`{re.escape(order)}`"\n\n(?P<block>    ```toml\n.*?    ```)'
+    block = re.search(pattern, SOME_CLASSES.read_text(), re.DOTALL)
+    assert block is not None
+
+    written = tomllib.loads(textwrap.dedent(block["block"]).removeprefix("```toml\n").removesuffix("```"))["tool"][
+        "ordnung"
+    ]
+    groups = msgspec.convert(written["class"].get("groups", {}), dict[str, GroupTable])
+    override = msgspec.convert(written["class"]["overrides"][0], ClassOrderTable)
+
+    shipped = builtin_order_of(order)
+    assert (groups, msgspec.structs.replace(override, name=None)) == (shipped.groups, shipped.order)
 
 
 def _found(module: Path, code: str, source: str | None = None) -> str:
