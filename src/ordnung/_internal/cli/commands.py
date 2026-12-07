@@ -6,17 +6,18 @@ import io
 import sys
 import tokenize
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from difflib import unified_diff
+from functools import cache
 from operator import attrgetter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, override
+from typing import Any, override
 
 import click
 import msgspec
 
 import ordnung
-from ordnung._internal.app.run import ReorderedFile, Run, Selection
+from ordnung._internal.app.run import FileError, ReorderedFile, Run, Selection
 from ordnung._internal.cli.report import (
     RULES,
     OutputFormat,
@@ -26,17 +27,8 @@ from ordnung._internal.cli.report import (
     render_violations,
 )
 from ordnung._internal.config.files import ConfigError, ConfigFiles
-from ordnung._internal.core.reorder import reorder
 from ordnung._internal.outside.cache import Cache, NoCache
-from ordnung._internal.outside.formatters import (
-    FormatterName,
-    FormatterNotFoundError,
-)
-from ordnung._internal.source.file import SourceError
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
+from ordnung._internal.outside.formatters import FormatterName, FormatterNotFoundError
 
 _ISSUES = "https://github.com/eugeneliukindev/ordnung/issues"
 _OK = 0
@@ -76,46 +68,83 @@ def commands() -> None:
     """Put the members of Python files and classes in the order you configure."""
 
 
-def _common_options[**P, R](command: Callable[P, R]) -> Callable[P, R]:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Common:
+    """The options of both `check` and `format`, but those that pick the files."""
+
+    stdin_filename: Path | None
+    config: Path | None
+    formatter: FormatterName | None  # in place of the formatter of the config
+    show_settings: Path | None
+    show_files: bool
+    quiet: bool
+    verbose: bool
+    cache: bool  # whether a file found in order before is left unread
+
+
+class _FilesCommand(click.Command):
+    """A command that reads and reorders files, as `check` and `format`: their shared options, and the run they share.
+
+    Its callback takes the options, the files reordered and how many could not be, then its own options; under
+    `--show-settings` or `--show-files` it is not called at all.
+    """
+
+    @override
+    def invoke(self, ctx: click.Context) -> Any:
+        given = ctx.params
+        selection = Selection(**{field.name: given.pop(field.name) for field in fields(Selection)})
+        options = _Common(**{field.name: given.pop(field.name) for field in fields(_Common)})
+
+        config_files = ConfigFiles(options.config)
+        if _shown_instead(options, config_files, selection):
+            return None
+        reordered, errors = _reordered_files(options, config_files, selection)
+        if self.callback is None:  # pragma: no cover  # each command of ordnung has one
+            raise AssertionError(self.name)
+        return self.callback(options, reordered, errors, **given)
+
+
+def _shared_parameters() -> list[click.Parameter]:
     """The options `check` and `format` share, the paths among them."""
-    options = (
-        click.argument("paths", nargs=-1, type=click.Path(exists=True, path_type=Path)),
-        click.option("--exclude", multiple=True, help="A pattern of what to leave out, in place of the config's."),
-        click.option("--extend-exclude", multiple=True, help="A pattern of what to leave out, besides the config's."),
-        click.option("--force-exclude", is_flag=True, help="Leave out the excluded files even when named outright."),
-        click.option(
-            "--stdin-filename",
+    return [
+        click.Argument(["paths"], nargs=-1, type=click.Path(exists=True, path_type=Path)),
+        click.Option(["--exclude"], multiple=True, help="A pattern of what to leave out, in place of the config's."),
+        click.Option(["--extend-exclude"], multiple=True, help="A pattern of what to leave out, besides the config's."),
+        click.Option(["--force-exclude"], is_flag=True, help="Leave out the excluded files even when named outright."),
+        click.Option(
+            ["--stdin-filename"],
             type=click.Path(path_type=Path),
             help="Read the code from stdin, as the file of this path, and write it to stdout.",
         ),
-        click.option(
-            "--config",
+        click.Option(
+            ["--config"],
             type=click.Path(exists=True, dir_okay=False, path_type=Path),
             help="Take this file of the config for every file, in place of the nearest one.",
         ),
-        click.option(
-            "--formatter",
+        click.Option(
+            ["--formatter"],
             type=click.Choice(FormatterName, case_sensitive=False),
             help="Put the files ordnung changed through this formatter, in place of the one of the config.",
         ),
-        click.option(
-            "--show-settings",
+        click.Option(
+            ["--show-settings"],
             type=click.Path(path_type=Path),
             help="Print the settings that apply to this file, and stop.",
         ),
-        click.option("--show-files", is_flag=True, help="List the files the command would read, and stop."),
-        click.option("-q", "--quiet", is_flag=True, help="Print the violations and the diffs alone."),
-        click.option("-v", "--verbose", is_flag=True, help="Print each file as it is read."),
-        click.option("--no-cache", is_flag=True, help="Read every file, also those found in order before."),
-    )
+        click.Option(["--show-files"], is_flag=True, help="List the files the command would read, and stop."),
+        click.Option(["-q", "--quiet"], is_flag=True, help="Print the violations and the diffs alone."),
+        click.Option(["-v", "--verbose"], is_flag=True, help="Print each file as it is read."),
+        click.Option(
+            ["--no-cache", "cache"],
+            is_flag=True,
+            flag_value=False,
+            default=True,
+            help="Read every file, also those found in order before.",
+        ),
+    ]
 
-    for option in reversed(options):
-        command = option(command)
-    return command
 
-
-@commands.command()
-@_common_options
+@commands.command(cls=_FilesCommand, params=_shared_parameters())
 @click.option("--fix", is_flag=True, help="Reorder the files.")
 @click.option("--diff", is_flag=True, help="Print what --fix would change, and change nothing.")
 @click.option("--exit-non-zero-on-fix", is_flag=True, help="Exit with 1 when --fix changed a file.")
@@ -127,19 +156,10 @@ def _common_options[**P, R](command: Callable[P, R]) -> Callable[P, R]:
 )
 @click.option("--statistics", "show_statistics", is_flag=True, help="Print the count of the violations of each code.")
 def check(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a parameter each
-    paths: tuple[Path, ...],
-    exclude: tuple[str, ...],
-    extend_exclude: tuple[str, ...],
+    options: _Common,
+    reordered: list[ReorderedFile],
+    errors: int,
     *,
-    force_exclude: bool,
-    stdin_filename: Path | None,
-    config: Path | None,
-    formatter: FormatterName | None,
-    show_settings: Path | None,
-    show_files: bool,
-    quiet: bool,
-    verbose: bool,
-    no_cache: bool,
     fix: bool,
     diff: bool,
     exit_non_zero_on_fix: bool,
@@ -147,25 +167,6 @@ def check(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a pa
     show_statistics: bool,
 ) -> None:
     """Report the members out of order; with --fix, reorder them."""
-    options = _Common(
-        paths=paths,
-        exclude=exclude,
-        extend_exclude=extend_exclude,
-        force_exclude=force_exclude,
-        stdin_filename=stdin_filename,
-        config=config,
-        formatter=formatter,
-        quiet=quiet,
-        verbose=verbose,
-        cache=not no_cache,
-    )
-
-    config_files = ConfigFiles(config)
-    if _shown_instead(options, config_files, show_settings=show_settings, show_files=show_files):
-        return
-
-    reordered, errors = _reordered_files(options, config_files)
-
     violations = sorted(
         (
             Violation(path=_shown(reordered_file.path), move=move, text=_line(reordered_file.source, move.line))
@@ -183,53 +184,25 @@ def check(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a pa
 
     if show_statistics:
         click.echo(render_statistics(violations), nl=False)
-    elif (violations or not quiet) and not (fix and stdin_filename is not None):
+    elif (violations or not options.quiet) and not (fix and options.stdin_filename is not None):
         click.echo(render_violations(violations, output_format, fixable=not fix and not diff), nl=False)
 
     fixed_and_told = fix and exit_non_zero_on_fix and bool(changed)
     sys.exit(_exit_code(errors=errors, violations=(bool(violations) and not fix) or fixed_and_told))
 
 
-@commands.command(name="format")
-@_common_options
+@commands.command(name="format", cls=_FilesCommand, params=_shared_parameters())
 @click.option("--check", "check_only", is_flag=True, help="Change nothing; exit with 1 when a file would change.")
 @click.option("--diff", is_flag=True, help="Print the diff and change nothing; exit with 1 when a file would change.")
-def format_(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a parameter each
-    paths: tuple[Path, ...],
-    exclude: tuple[str, ...],
-    extend_exclude: tuple[str, ...],
+def format_(
+    options: _Common,
+    reordered: list[ReorderedFile],
+    errors: int,
     *,
-    force_exclude: bool,
-    stdin_filename: Path | None,
-    config: Path | None,
-    formatter: FormatterName | None,
-    show_settings: Path | None,
-    show_files: bool,
-    quiet: bool,
-    verbose: bool,
-    no_cache: bool,
     check_only: bool,
     diff: bool,
 ) -> None:
     """Reorder the files and report how many changed."""
-    options = _Common(
-        paths=paths,
-        exclude=exclude,
-        extend_exclude=extend_exclude,
-        force_exclude=force_exclude,
-        stdin_filename=stdin_filename,
-        config=config,
-        formatter=formatter,
-        quiet=quiet,
-        verbose=verbose,
-        cache=not no_cache,
-    )
-
-    config_files = ConfigFiles(config)
-    if _shown_instead(options, config_files, show_settings=show_settings, show_files=show_files):
-        return
-
-    reordered, errors = _reordered_files(options, config_files)
     changed = [reordered_file for reordered_file in reordered if reordered_file.changed]
 
     if diff:
@@ -239,7 +212,7 @@ def format_(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a 
     else:
         _write(reordered, options)
 
-    if not quiet and stdin_filename is None:
+    if not options.quiet and options.stdin_filename is None:
         unchanged = _count(len(reordered) - len(changed))
         if diff or check_only:
             # under --diff stdout holds the diff alone, as a patch to apply
@@ -260,15 +233,15 @@ def format_(  # noqa: PLR0913, WPS211, WPS216, WPS231 - the options of click, a 
 def groups(path: Path, config: Path | None) -> None:
     """Show the group of each member of a file, and why a member stays where its group does not put it."""
     source = path.read_bytes()
+    run = Run(ConfigFiles(config), formatter=FormatterName.NONE, cache=NoCache())
 
-    try:
-        reordered = reorder(source, ConfigFiles(config).find(path).for_file(path).build())
-    except SourceError as error:
-        shown, line, column = _shown(path), error.line, error.column + 1
-        click.echo(f"{shown}:{line}:{column}: error: {error.reason}", err=True)
+    outcome = run.reorder([(path, source)])[0]
+    if isinstance(outcome, FileError):
+        _echo_error(outcome)
         sys.exit(_ERROR)
-
-    click.echo(render_groups(_shown(path), reordered.placements, text_of=lambda line: _line(source, line)), nl=False)
+    click.echo(
+        render_groups(_shown(path), outcome.reordered.placements, text_of=lambda line: _line(source, line)), nl=False
+    )
 
 
 @commands.command()
@@ -290,60 +263,35 @@ def version() -> None:
     click.echo(f"ordnung {ordnung.__version__}")
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _Common:
-    """The options of both `check` and `format`."""
-
-    paths: tuple[Path, ...]
-    exclude: tuple[str, ...]
-    extend_exclude: tuple[str, ...]
-    force_exclude: bool
-
-    stdin_filename: Path | None
-    config: Path | None
-    formatter: FormatterName | None  # in place of the formatter of the config
-
-    quiet: bool
-    verbose: bool
-    cache: bool  # whether a file found in order before is left unread
-
-
-def _shown_instead(
-    options: _Common,
-    config_files: ConfigFiles,
-    *,
-    show_settings: Path | None,
-    show_files: bool,
-) -> bool:
+def _shown_instead(options: _Common, config_files: ConfigFiles, selection: Selection) -> bool:
     """Print the settings of a file or the files to read, when asked to; whether it printed either."""
-    if show_settings is not None:
-        found = config_files.find(show_settings)
+    if options.show_settings is not None:
+        found = config_files.find(options.show_settings)
         source = "the defaults" if found.source is None else _shown(found.source)
-        click.echo(f"# the settings of {_shown(show_settings)}, from {source}")
-        table = msgspec.structs.replace(found.for_file(show_settings).table, file_overrides=())  # applied above
+        click.echo(f"# the settings of {_shown(options.show_settings)}, from {source}")
+        table = msgspec.structs.replace(found.for_file(options.show_settings).table, file_overrides=())  # applied above
         click.echo(msgspec.toml.encode(table).decode(), nl=False)
         return True
 
-    if show_files:
-        click.echo(
-            "".join(
-                f"{_shown(path)}\n"
-                for path in Run(config_files, formatter=None, cache=NoCache()).files(_selection_of(options))
-            ),
-            nl=False,
-        )
+    if options.show_files:
+        files = Run(config_files, formatter=None, cache=NoCache()).files(selection)
+        click.echo("".join(f"{_shown(path)}\n" for path in files), nl=False)
         return True
 
     return False
 
 
-def _reordered_files(options: _Common, config_files: ConfigFiles) -> tuple[list[ReorderedFile], int]:
+def _reordered_files(
+    options: _Common,
+    config_files: ConfigFiles,
+    selection: Selection,
+) -> tuple[list[ReorderedFile], int]:
     """The files read and reordered, each by its own config, and how many of them could not be."""
     run = Run(
         config_files, formatter=options.formatter, cache=Cache(ordnung.__version__) if options.cache else NoCache()
     )
     if options.stdin_filename is None:
-        sources = [(path, path.read_bytes()) for path in run.files(_selection_of(options))]
+        sources = [(path, path.read_bytes()) for path in run.files(selection)]
     else:
         sources = [(options.stdin_filename, sys.stdin.buffer.read())]
 
@@ -354,21 +302,16 @@ def _reordered_files(options: _Common, config_files: ConfigFiles) -> tuple[list[
 
         if isinstance(outcome, ReorderedFile):
             reordered.append(outcome)
-            continue
-
-        place = "" if outcome.line is None else f":{outcome.line}:{outcome.column}"
-        click.echo(f"{_shown(outcome.path)}{place}: error: {outcome.reason}", err=True)
+        else:
+            _echo_error(outcome)
 
     return reordered, len(sources) - len(reordered)
 
 
-def _selection_of(options: _Common) -> Selection:
-    return Selection(
-        paths=options.paths,
-        exclude=options.exclude,
-        extend_exclude=options.extend_exclude,
-        force_exclude=options.force_exclude,
-    )
+def _echo_error(error: FileError) -> None:
+    """A file ordnung could not reorder, on stderr: `path:line:column: error: reason`, the place when it is known."""
+    place = "" if error.line is None else f":{error.line}:{error.column}"
+    click.echo(f"{_shown(error.path)}{place}: error: {error.reason}", err=True)
 
 
 def _write(reordered: list[ReorderedFile], options: _Common) -> None:
@@ -414,8 +357,14 @@ def _text(source: bytes) -> str:
 
 
 def _line(source: bytes, number: int) -> str:
-    lines = _text(source).splitlines()
+    lines = _lines(source)
     return lines[number - 1] if number <= len(lines) else ""
+
+
+@cache
+def _lines(source: bytes) -> tuple[str, ...]:
+    """The lines of a source as text, read once for all the violations of a file."""
+    return tuple(_text(source).splitlines())
 
 
 def _count(files: int) -> str:
