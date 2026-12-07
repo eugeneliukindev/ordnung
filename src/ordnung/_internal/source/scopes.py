@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import bisect
 import builtins
+import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 from enum import Enum, auto
@@ -96,7 +97,7 @@ class AttributeRead:
 class Scopes:
     """The scopes of a module, the scope of the body of each class, every read of a name and of an attribute of one."""
 
-    __slots__ = ("_attribute_lines", "_attribute_reads", "_resolved", "accesses", "module", "of_class")
+    __slots__ = ("_attribute_lines", "_attribute_reads", "_resolved", "_shadowed", "accesses", "module", "of_class")
 
     def __init__(self, module: ast.Module) -> None:
         """Read the scopes of a module, each name it binds and each read of a name."""
@@ -108,10 +109,18 @@ class Scopes:
         self._attribute_reads = sorted(visitor.attribute_reads, key=lambda read: read.line)
         self._attribute_lines = [read.line for read in self._attribute_reads]
         self._resolved: dict[Scope, list[Read]] = {}
+        self._shadowed: dict[Scope, list[Read]] = {}
         for access in self.accesses:
             scope, bindings = self.resolve(access.name, access.scope, line=access.line)
             if scope is not None:
                 self._resolved.setdefault(scope, []).append((access, bindings))
+            # each scope the read passes on its way binds the name below it, if at all: there it would mean that binding
+            passed: Scope | None = access.scope
+            while passed is not None and passed is not scope:
+                later = passed.bindings_seen(access.name, read_in=access.scope, line=sys.maxsize)
+                if later:
+                    self._shadowed.setdefault(passed, []).append((access, later))
+                passed = passed.parent
 
     def reads_of(self, scope: Scope) -> list[Read]:
         """Each read of a name that resolves to bindings of a scope, with those bindings."""
@@ -122,6 +131,10 @@ class Scopes:
         start = bisect.bisect_left(self._attribute_lines, first)
         end = bisect.bisect_right(self._attribute_lines, last)
         return self._attribute_reads[start:end]
+
+    def shadowed_in(self, scope: Scope) -> list[Read]:
+        """Each read of a name that resolves past a scope which binds the name below the read, with those bindings."""
+        return self._shadowed.get(scope, [])
 
     def resolve(self, name: str, scope: Scope, *, line: int) -> tuple[Scope | None, list[Binding]]:
         """The scope a name read in a scope on a line resolves to, as Python resolves it, and the bindings it refers to.

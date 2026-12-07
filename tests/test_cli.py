@@ -432,6 +432,18 @@ def test_groups_show_group_of_each_member_and_what_holds_it(project: Path) -> No
     )
 
 
+def test_groups_tell_group_of_user_named_barrier_from_barrier(project: Path) -> None:
+    (project / "held.py").write_text(HELD)
+    (project / "barrier.toml").write_text(
+        '[module]\ngroup-order = ["docstring", "constant", "barrier", "*"]\n\n'
+        '[module.groups]\nbarrier = { name = ["make_*"] }\n'
+    )
+
+    result = _run("groups", "held.py", "--config", "barrier.toml")
+
+    assert "kept after barrier `make_settings` at line 4: it is needed at import" in result.stdout
+
+
 def test_groups_name_order_of_class(project: Path) -> None:
     (project / "orders.toml").write_text(
         '[[class.overrides]]\nname = "models"\nmatch = { base = ["*Model"] }\ngroup-order = ["*"]\n'

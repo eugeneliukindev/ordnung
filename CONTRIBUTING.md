@@ -100,3 +100,17 @@ there, and to the guide page it belongs to.
 
 **A case.** A directory in `tests/cases` with `input.py`, `expected.py` and, when the defaults are not meant, an
 `ordnung.toml`: `tests/test_reorder.py` runs each.
+
+## When a linter disagrees
+
+Fix the code when the linter points at a real smell: a name that tells nothing, a function that does two things, a
+branch nobody reaches. Silence it only when the code is right as it is, and say why after a ` - `:
+
+- **In the line**, for an exception of one place, such as an API of another library: `# noqa: ANN401 - click passes
+  each option by its name`.
+- **In `per-file-ignores` of `pyproject.toml`**, for what a whole module is made of, such as a function for each kind
+  of statement: `"src/ordnung/_internal/source/members.py: WPS202",  # a function for each kind of statement`.
+- **In the `ignore` list**, for a decision of the whole project, with its reason beside it.
+
+A rule of wemake that only counts, such as of members or of imports, is no reason to split a module that holds one
+piece of knowledge: one deep module with a reasoned ignore reads better than two shallow ones.

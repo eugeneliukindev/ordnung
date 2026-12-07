@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, assert_never
 
 from ordnung._internal.domain.body import BodyKind
+from ordnung._internal.domain.planner import Barrier
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -210,7 +211,7 @@ def render_groups(path: Path, source: bytes, placements: Sequence[Placement]) ->
     """
     names = [placement.name or source_line(source, placement.line).strip() for placement in placements]
     widths = (
-        max((len(placement.group) for placement in placements), default=0),
+        max((len(_group_name(placement.group)) for placement in placements), default=0),
         max((len(name) for name in names), default=0),
     )
 
@@ -264,7 +265,7 @@ def _row(placement: Placement, name: str, widths: tuple[int, int]) -> str:
     """A member in a line: its line, its group and its name in columns, and what holds it."""
     group_width, name_width = widths
 
-    line, group = str(placement.line).rjust(6), placement.group.ljust(group_width)
+    line, group = str(placement.line).rjust(6), _group_name(placement.group).ljust(group_width)
     columns = f"{line}  {group}  {name.ljust(name_width)}"
     held = "" if placement.hold is None else _held(placement.hold)
     return f"{columns}  {held}".rstrip()
@@ -278,11 +279,15 @@ def _body(owner: Owner | None, order: str | None) -> str:
     return f"class {owner.name}{named}"
 
 
+def _group_name(group: str | Barrier) -> str:
+    return group if isinstance(group, str) else group.value
+
+
 def _held(hold: Hold) -> str:
     match hold.after_group:
-        case "barrier":
+        case Barrier.CODE:
             return f"kept after the barrier at line {hold.line}"
-        case "section":
+        case Barrier.SECTION:
             return f"kept below the section comment above line {hold.line}"
         case group:
             reason = hold.reason.value
