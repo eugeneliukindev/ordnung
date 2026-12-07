@@ -18,7 +18,7 @@ PRESET_ORDER = "..."
 NAME_SLOT = "name:"
 # in a `group-order`: the members of no group it lists
 REST = "*"
-# what ruff leaves out by default: tools, caches and environments
+# the tools, caches and environments left out by default
 EXCLUDE = (
     ".bzr",
     ".direnv",

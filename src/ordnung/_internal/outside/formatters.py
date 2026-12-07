@@ -88,7 +88,7 @@ def find_formatter(name: FormatterName) -> Formatter | None:
         case FormatterName.NONE:
             return None
         case FormatterName.RUFF:
-            # ruff excludes a file from stdin only when told to, as ruff check and ruff format do with files given
+            # ruff applies its `exclude` to a file read from stdin only when told to
             return Formatter(name, (_ruff(), "format", "--force-exclude"))
         case FormatterName.BLACK:
             # black applies the `force-exclude` of its config to stdin by itself, and takes no flag for it

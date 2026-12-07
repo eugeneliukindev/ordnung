@@ -127,7 +127,7 @@ ignore = [
 exclude = [".git", ".venv", "__pycache__"]
 doctests = true
 
-# The tree of `ast` is matched by patterns, whose lines read deep; as in pashe.
+# The tree of `ast` is matched by patterns, whose lines read deep.
 max-line-complexity = 21
 # A function is as long as one step it takes: split only to fit a count, it makes the reader jump.
 max-local-variables = 9
@@ -283,7 +283,7 @@ convention = "google"
 
 [tool.rumdl]
 flavor = "mkdocs"
-line-length = 120  # as ruff: prose wraps before it
+line-length = 120  # that of the code: prose wraps before it
 
 [tool.rumdl.MD013]
 tables = false

@@ -38,13 +38,13 @@ respect-gitignore = true          # the default: what .gitignore files ignore is
 
 | Key | Value | Default |
 | --- | --- | --- |
-| `exclude` | patterns of `.gitignore`, from the directory of the config; replaces the default list | the tools, caches and environments ruff leaves out, below |
+| `exclude` | patterns of `.gitignore`, from the directory of the config; replaces the default list | the tools, caches and environments of a project, below |
 | `extend-exclude` | more patterns, added to `exclude` | `[]` |
 | `respect-gitignore` | whether what `.gitignore` files ignore is left out | `true` |
 
 ??? note "The default `exclude`"
 
-    The list ruff leaves out by default:
+    The list left out by default:
 
     ```toml
     exclude = [
@@ -82,10 +82,10 @@ class Order:
 
 `ordnung check` reports nothing about `total`, and `ordnung format` leaves it below `save`.
 
-- `# noqa` reads as flake8 and ruff read it: alone it keeps the member, and with codes it keeps it when one of them is
+- `# noqa` alone keeps the member, and with codes it keeps it when one of them is
   of ordnung, as `# noqa: E501, ORD002`. A `# noqa` with the codes of other linters alone, as `# noqa: E501`, leaves
   the member to ordnung.
-- `# ordnung: off` and `# ordnung: on` go above a member, on their own lines, as `# fmt: off` of black does.
+- `# ordnung: off` and `# ordnung: on` go above a member, on their own lines.
 
 ## See also
 

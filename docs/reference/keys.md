@@ -5,7 +5,7 @@
 | Key | Default | Told in |
 | --- | --- | --- |
 | `target-version` | from `requires-python`, else `"py312"` | [`target-version`](../guide/settings.md#target-version) |
-| `exclude`, `extend-exclude` | the tools, caches and environments ruff leaves out, `[]` | [Some files](../guide/some-files.md#files-left-out) |
+| `exclude`, `extend-exclude` | the tools, caches and environments of a project, `[]` | [Some files](../guide/some-files.md#files-left-out) |
 | `respect-gitignore` | `true` | [Some files](../guide/some-files.md#files-left-out) |
 | `section-comments` | `"barrier"` | [`section-comments`](../guide/settings.md#section-comments) |
 | `sort` | `"source"` | [`sort`](../guide/settings.md#sort) |

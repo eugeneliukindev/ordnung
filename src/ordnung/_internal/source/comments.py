@@ -8,7 +8,6 @@ CODE_PREFIX = "ORD"
 
 _PRAGMA = r"#\s*ordnung:\s*(?P<word>[a-z-]+)\s*$"
 _PRAGMA_ALONE = re.compile(rf"^[ \t]*{_PRAGMA}".encode(), re.MULTILINE)
-# a noqa, alone or with codes, as flake8 and ruff read it
 _NOQA = re.compile(r"#\s*noqa(?::\s*(?P<codes>[A-Z]+[0-9]+(?:[,\s]+[A-Z]+[0-9]+)*))?", re.IGNORECASE)
 
 
