@@ -11,7 +11,7 @@ import msgspec
 
 from ordnung import __version__
 from ordnung._internal.adapters.cache import Cache, NoCache
-from ordnung._internal.cli.report import shown
+from ordnung._internal.cli.report import display_path
 from ordnung._internal.config.loader import ConfigFiles
 from ordnung._internal.run import FileError, FileResult, Run, Selection
 
@@ -61,8 +61,8 @@ class CommandFiles:
         """Print the settings of a file or the files to read, when asked to; whether it printed either."""
         if self.show_settings is not None:
             found = ConfigFiles(self.config).find(self.show_settings)
-            source = "the defaults" if found.source is None else shown(found.source)
-            click.echo(f"# the settings of {shown(self.show_settings)}, from {source}")
+            source = "the defaults" if found.source is None else display_path(found.source)
+            click.echo(f"# the settings of {display_path(self.show_settings)}, from {source}")
             # the overrides are laid in already: printed again, they would read as set twice
             table = msgspec.structs.replace(found.for_file(self.show_settings).table, file_overrides=())
             click.echo(msgspec.toml.encode(table).decode(), nl=False)
@@ -72,7 +72,7 @@ class CommandFiles:
             files = Run(config_files=ConfigFiles(self.config), formatter=None, cache=NoCache()).find_files(
                 self._selection()
             )
-            click.echo("".join(f"{shown(path)}\n" for path in files), nl=False)
+            click.echo("".join(f"{display_path(path)}\n" for path in files), nl=False)
             return True
 
         return False
@@ -89,7 +89,7 @@ class CommandFiles:
         files: list[FileResult] = []
         for outcome in run.reorder(sources):
             if self.verbose:
-                click.echo(f"Reading {shown(outcome.path)}", err=True)
+                click.echo(f"Reading {display_path(outcome.path)}", err=True)
 
             if isinstance(outcome, FileResult):
                 files.append(outcome)
@@ -120,4 +120,4 @@ class CommandFiles:
 def _echo_error(error: FileError) -> None:
     """A file ordnung could not reorder, on stderr: `path:line:column: error: reason`, the place when it is known."""
     place = "" if error.line is None else f":{error.line}:{error.column}"
-    click.echo(f"{shown(error.path)}{place}: error: {error.reason}", err=True)
+    click.echo(f"{display_path(error.path)}{place}: error: {error.reason}", err=True)

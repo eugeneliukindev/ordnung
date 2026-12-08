@@ -30,6 +30,7 @@ depends on.
 ## TL;DR
 
 - A linter that reports the members of modules and classes out of order, and a formatter that puts them in order.
+- Works with no config: install it and run `ordnung check`.
 - The order is yours: groups, their order, where private members go, how a group is sorted, orders for some classes
   and some files.
 - It never breaks the code: what a member depends on as the module is imported stays above it.
@@ -198,6 +199,10 @@ and starlette with each of the three presets, and fails unless every module that
 second run changes nothing. With the default preset that is 615 files, 431 of them reordered and 4 837 members moved,
 as of the versions of December 2026.
 
+Beyond CI, 67 projects, Django, langchain, langgraph, home-assistant and transformers among them, were reordered
+with each preset, and the test suites of 17 of them ended the same before and after: see
+[the list](https://eugeneliukindev.github.io/ordnung/reference/safety/#tested-on-real-code).
+
 ## Compared to
 
 | | ordnung | [ssort](https://github.com/bwhmather/ssort) | [flake8-class-attributes-order](https://github.com/best-doctor/flake8-class-attributes-order) |
@@ -229,7 +234,7 @@ ordnung groups app.py    # the group of each member, and what keeps it in place
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/eugeneliukindev/ordnung
-    rev: v0.4.0
+    rev: v0.5.0
     hooks:
       - id: ordnung-format    # or ordnung-check, which only reports
 ```
@@ -239,8 +244,8 @@ repos:
 ```toml
 [tool.ordnung]
 preset = "ordnung"     # the order to start from
-formatter = "ruff"     # format each file ordnung changes
 sort = "calls"         # inside a group, each member above what it calls
+formatter = "ruff"     # format each file ordnung changes
 
 [tool.ordnung.class]
 group-order = ["...", "deprecated"]   # the order of the preset, then deprecated methods last

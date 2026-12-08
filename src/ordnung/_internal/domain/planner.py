@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from ordnung._internal.domain.rules import Constraint, SafetyRule
 
 
-type _Key = tuple[int, int, str, int]
+type _Key = tuple[int, str, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +56,8 @@ class Hold:
     # of what it stays after; of the member below it for a section
     line: int
     reason: Reason
+    # the member it depends on at import that depends on `after` in turn
+    through: GroupedMember | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -92,10 +94,12 @@ class Planner:
     class_orders: ClassOrders
     # a member whose decorator may register it
     registers: Condition
+    # a class whose base registers its subclasses in order
+    registering_bases: Condition
 
     def plan(self, body: Body) -> Plan:
         """The plan of a body, its classes and the members that depend on each other at import kept apart."""
-        rules = safety_rules(body.kind, registers=self.registers)
+        rules = safety_rules(body.kind, registers=self.registers, registering_bases=self.registering_bases)
         if body.owner is None:
             return _plan(body, self.module_order, rules, order_name=None)
 
@@ -156,9 +160,7 @@ def _topological_sort(  # noqa: WPS210 - the sort and the heap of what is free, 
     A stable topological sort: of two as early, the one of the earlier group goes first, then the earlier in the
     source, or the lower name under `sort = "name"`, or the one `reads` tells is read later under `sort = "calls"`.
     """
-    early = _earliest(ranks, constraints)
-    positions = _calls_first(ranks, reads)
-    keys = [_key(ranked, early=early[index], position=positions[index]) for index, ranked in enumerate(ranks)]
+    keys = _sort_keys(ranks, constraints, _calls_first(ranks, reads))
 
     sorter: TopologicalSorter[int] = TopologicalSorter(dict.fromkeys(range(len(ranks)), ()))
     for constraint in constraints:
@@ -267,21 +269,30 @@ def _hold(
     else:
         after = before.grouped
 
-    return Hold(after=after, line=body.parts[constraint.before].line, reason=constraint.reason)
+    through = None if constraint.through is None else ranks[constraint.through]
+    return Hold(
+        after=after,
+        line=body.parts[constraint.before].line,
+        reason=constraint.reason,
+        through=through.grouped if isinstance(through, _RankedMember) else None,
+    )
 
 
-def _earliest(ranks: Sequence[_RankedMember | Barrier], constraints: Sequence[Constraint]) -> list[int]:
-    """For each part, the earliest group of it and of the members that wait for it.
+def _sort_keys(
+    ranks: Sequence[_RankedMember | Barrier], constraints: Sequence[Constraint], positions: Sequence[int]
+) -> list[_Key]:
+    """For each part, the key it is sorted by: its own, or that of the earliest member that waits for it.
 
-    A part others wait for goes as early as the earliest of them would: `_generate_next_value_` goes with the members
-    of its Enum. A barrier pulls nothing: all before it waits for it, early or late.
+    A part others wait for goes right above the earliest of them, in their group: `_generate_next_value_` goes with the
+    members of its Enum, and a function a class calls at import right above the class. A barrier pulls nothing: all
+    before it waits for it, early or late.
     """
-    early = [len(ranks) if isinstance(ranked, Barrier) else ranked.rank.entry_index for ranked in ranks]
+    keys = [_key(ranked, position=positions[index]) for index, ranked in enumerate(ranks)]
     for constraint in sorted(constraints, key=lambda constraint: -constraint.before):
-        if constraint.reason is not Reason.BARRIER:
-            early[constraint.before] = min(early[constraint.before], early[constraint.after])
+        if constraint.reason is not Reason.BARRIER and not isinstance(ranks[constraint.after], Barrier):
+            keys[constraint.before] = min(keys[constraint.before], keys[constraint.after])
 
-    return early
+    return keys
 
 
 def _calls_first(  # noqa: WPS210 - the groups, who reads whom, and the walk down from the readers
@@ -321,10 +332,10 @@ def _calls_first(  # noqa: WPS210 - the groups, who reads whom, and the walk dow
     return positions
 
 
-def _key(ranked: _RankedMember | Barrier, *, early: int, position: int) -> _Key:
+def _key(ranked: _RankedMember | Barrier, *, position: int) -> _Key:
     if isinstance(ranked, Barrier):
         # when it is free, all before it went and none after it is free
-        return (-1, -1, "", position)
+        return (-1, "", position)
 
     name = ranked.member.name if ranked.rank.sort is Sort.NAME else ""
-    return (early, ranked.rank.entry_index, name, position)
+    return (ranked.rank.entry_index, name, position)

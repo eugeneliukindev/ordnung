@@ -14,6 +14,37 @@ group-order = ["field", "property", "handlers", "method", "*", "private"]  # the
 handlers = { kind = ["method"], name = ["on_*"] }      # a group of your own
 ```
 
+## Groups, simply
+
+ordnung reads each member and gives it a group by how it is written:
+
+```python
+class User:
+    LIMIT = 10  # constant
+    name: str  # field
+
+    @property
+    def title(self):  # property
+        return self.name.title()
+
+    def save(self):  # method
+        pass
+
+    class Meta:  # nested-class
+        table = "users"
+```
+
+`group-order` lists the groups top down. A member whose group is not listed goes where `"*"` stands, or last when
+there is no `"*"`:
+
+```toml
+[tool.ordnung.class]
+group-order = ["constant", "field", "*", "method"]
+```
+
+Here `class Meta` goes to `"*"`, between the fields and the methods. Inside one group, the members keep the order they
+are written in. That is all most configs need; the rest of this page is how a group is picked when several fit.
+
 ## Three steps
 
 | Step | What happens | Example |
@@ -36,7 +67,8 @@ method                    def x(self)
 +-- ...
 ```
 
-With `group-order = ["field", "method"]`, a property, `__repr__` and `_helper` all go to `method`. Add `"property"`, and
+So the `title` of `User` above goes with the methods: `property` is not listed, but `method` above it in the tree is. With
+`group-order = ["field", "method"]`, a property, `__repr__` and `_helper` all go to `method`. Add `"property"`, and
 the properties get an entry of their own. All the groups: [The built-in groups](../reference/groups.md). Private members
 get entries of their own, such as `private-method`: see [Private members](private.md).
 

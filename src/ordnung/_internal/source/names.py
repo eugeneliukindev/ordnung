@@ -7,6 +7,7 @@ import bisect
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
+from ordnung._internal.domain.body import Dependency
 from ordnung._internal.source.code_parts import CodePart
 from ordnung._internal.source.scopes import Function, ScopeKind
 
@@ -77,7 +78,7 @@ class PartReads:
         self._by_line = PartsByLine(parts)
         self._reads = self._name_reads()
 
-    def dependencies(self) -> set[tuple[int, int]]:
+    def dependencies(self) -> set[Dependency]:
         """Each part and a later one that depends on a name it defines at import.
 
         A part depends on a name at import when it is read in the body itself or in a class inside it, not in a function: there
@@ -94,17 +95,19 @@ class PartReads:
 
         # a class that calls a function of its own body as it is made runs that function at import
         own_callers = [
-            index for index, part in enumerate(self._parts) if isinstance(part, CodePart) and _calls_own_function(part)
+            index
+            for index, part in enumerate(self._parts)
+            if isinstance(part, CodePart) and part.spans[0].calls_own_function
         ]
         for caller in own_callers:
             eager[caller] |= lazy[caller]
 
         # a name defined below the one that reads it at import fails already: there is no order to keep
         return {
-            (dependency, dependent)
+            dependency
             for dependent in eager
-            for dependency in _closure(eager[dependent], lazy)
-            if dependency < dependent
+            for dependency in _dependencies(dependent, eager[dependent], lazy)
+            if dependency.definer < dependent
         }
 
     def shadows(self) -> set[tuple[int, int]]:
@@ -176,31 +179,21 @@ class PartReads:
         return found
 
 
-def _calls_own_function(code_part: CodePart) -> bool:
-    """Whether a part is a class that calls, in its body and not in a function of it, a function its body defines."""
-    match code_part.spans[0].statements:
-        case [ast.ClassDef(body=body)]:
-            functions = {inner.name for inner in body if isinstance(inner, Function)}
-            calls = (node for inner in body if not isinstance(inner, Function) for node in ast.walk(inner))
-            return any(
-                isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in functions
-                for call in calls
-            )
-        case _:
-            return False
+def _dependencies(dependent: int, definers: set[int], lazy: dict[int, set[int]]) -> list[Dependency]:
+    """What a part depends on: the parts it reads at import, and those reached through what they read in functions.
 
+    A function or a class read at import may be called; each part reached so is through the one it was reached from.
+    """
+    reached: dict[int, int | None] = dict.fromkeys(definers)
+    for start in sorted(definers):
+        pending = list(lazy[start])
+        while pending:
+            definer = pending.pop()
+            if definer not in reached:
+                reached[definer] = start
+                pending += lazy[definer]
 
-def _closure(definers: set[int], lazy: dict[int, set[int]]) -> set[int]:
-    """The parts reached through what each reached part reads in its functions, which may be called at import."""
-    reached: set[int] = set()
-    pending = list(definers)
-    while pending:
-        definer = pending.pop()
-        if definer not in reached:
-            reached.add(definer)
-            pending += lazy[definer]
-
-    return reached
+    return [Dependency(definer, dependent, through) for definer, through in reached.items()]
 
 
 def _runs_at_import(read: NameRead, body: Scope) -> bool:

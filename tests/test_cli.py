@@ -529,6 +529,25 @@ def test_groups_name_order_of_class(project: Path) -> None:
     assert result.stdout.splitlines()[3] == "  class User (order models)"
 
 
+def test_groups_name_member_a_dependency_is_needed_through(project: Path) -> None:
+    (project / "chain.py").write_text(
+        "class Author:\n    pass\n\n\nclass Query:\n    def get(self):\n        return Author\n\n\nMANAGER = make(Query)\n"
+    )
+
+    result = _run("groups", "chain.py")
+
+    assert "kept after class `Author` at line 1: it is needed at import, through class `Query`" in result.stdout
+
+
+def test_groups_show_each_file_named(project: Path) -> None:
+    (project / "a.py").write_text("A = 1\n")
+    (project / "b.py").write_text("B = 1\n")
+
+    result = _run("groups", "a.py", "b.py")
+
+    assert result.stdout == "a.py\n  module\n     1  constant  A\n\nb.py\n  module\n     1  constant  B\n"
+
+
 def test_groups_of_file_that_is_no_python_fails(project: Path) -> None:
     (project / "broken.py").write_text("def broken(:\n")
 

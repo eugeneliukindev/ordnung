@@ -2,6 +2,12 @@
 
 ordnung reads its settings from `pyproject.toml` or from a file of its own.
 
+!!! abstract "TL;DR"
+
+    - No config is needed: ordnung orders by the preset [`ordnung`](../presets.md#ordnung).
+    - A config sets only what you change; a key left out keeps [its default](../reference/keys.md#the-default-config).
+    - `ordnung check --show-settings FILE` prints the settings a file gets.
+
 ## Config
 
 === "pyproject.toml"
@@ -39,6 +45,57 @@ ordnung reads its settings from `pyproject.toml` or from a file of its own.
 !!! tip
 
     `ordnung check --show-settings FILE` prints the settings of a file, its preset and overrides laid in.
+
+## `preset`
+
+```toml
+[tool.ordnung]
+preset = "pep8"   # "ordnung" | "pep8" | "cce"; "ordnung" by default
+```
+
+The order to start from, of a module and of a class, with its groups: see [Presets](../presets.md). What you set
+yourself goes over it.
+
+## `target-version`
+
+```toml
+[tool.ordnung]
+target-version = "py314"
+```
+
+The oldest Python the code runs on, `py312` to `py315`. From `py314` the annotations of a function are lazy, so they
+depend on nothing above it; `from __future__ import annotations` does the same. The annotations of fields always count:
+see [What ordnung never moves](../reference/safety.md).
+
+=== "py312"
+
+    ```python
+    class _Store:
+        pass
+
+
+    def load() -> _Store:
+        return _Store()
+    ```
+
+    `-> _Store` is read as `load` is defined, so `load` stays below `_Store`.
+
+=== "py314"
+
+    ```python
+    def load() -> _Store:
+        return _Store()
+
+
+    class _Store:
+        pass
+    ```
+
+    The annotation is read only when asked for, so the function goes above the private class.
+
+!!! note
+
+    Not set, it comes from `requires-python`: the highest bound from below wins; below 3.12, or with none, `py312`.
 
 ## Mistakes
 

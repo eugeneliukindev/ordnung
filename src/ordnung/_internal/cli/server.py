@@ -15,9 +15,9 @@ from pygls.lsp.server import LanguageServer
 from ordnung import __version__
 from ordnung._internal.adapters.cache import NoCache
 from ordnung._internal.adapters.formatters import FormatterName
-from ordnung._internal.cli.report import Violation, violations_in
 from ordnung._internal.config.loader import ConfigError, ConfigFiles
 from ordnung._internal.run import FileResult, Run
+from ordnung._internal.violations import Violation, find_violations
 
 if TYPE_CHECKING:
     from pygls.workspace import TextDocument
@@ -40,7 +40,7 @@ def _check(
 ) -> None:
     document = _SERVER.workspace.get_text_document(changed.text_document.uri)
     file_result = _file_result(document)
-    violations = [] if file_result is None else violations_in(document.uri, file_result.source, file_result.reordered)
+    violations = [] if file_result is None else find_violations(document.uri, file_result.source, file_result.reordered)
     diagnostics = [_diagnostic(violation, document.source) for violation in violations]
     _SERVER.text_document_publish_diagnostics(types.PublishDiagnosticsParams(uri=document.uri, diagnostics=diagnostics))
 

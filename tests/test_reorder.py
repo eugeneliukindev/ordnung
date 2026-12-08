@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pickle
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -57,6 +58,14 @@ def test_move_is_the_fewest_members_that_explain_order() -> None:
     )
 
 
+def test_escape_in_code_warns_nothing() -> None:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        reorder(b'def load():\n    pass\n\n\nPATTERN = "\\d"\n', FileSettings(SettingsTable()).build())
+
+    assert caught == []
+
+
 def test_source_libcst_cannot_read_is_error() -> None:
     source = b"x = 1\ndef broken(:\n"
 
@@ -80,6 +89,15 @@ def test_empty_file_stays_empty() -> None:
     result = reorder(source, FileSettings(SettingsTable()).build())
 
     assert result.source == source
+
+
+def test_expression_nested_deeper_than_python_recurses_is_read() -> None:
+    # as a generated polynomial: `a + a + ...` nests one level for each term
+    source = b"def run():\n    pass\n\n\nTOTAL = " + b" + ".join([b"a"] * 3000) + b"\n"
+
+    result = reorder(source, FileSettings(SettingsTable()).build())
+
+    assert result.source.startswith(b"TOTAL = a + a")
 
 
 def _settings(case: Path) -> Settings:

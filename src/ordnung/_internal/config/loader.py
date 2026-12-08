@@ -89,9 +89,9 @@ class ConfigFiles:
         if self._given is not None:
             return self._given
 
-        return self._load_config_in((path if path.is_dir() else path.parent).absolute())
+        return self._read_config_in((path if path.is_dir() else path.parent).absolute())
 
-    def _load_config_in(self, directory: Path) -> ConfigFile:
+    def _read_config_in(self, directory: Path) -> ConfigFile:
         if directory not in self._found:
             self._found[directory] = _read_in(directory) or self._inherited(directory)
         return self._found[directory]
@@ -104,7 +104,7 @@ class ConfigFiles:
         if directory.parent == directory:
             return ConfigFile(settings=FileSettings(SettingsTable()), root=Path.cwd(), source=None)
 
-        above = self._load_config_in(directory.parent)
+        above = self._read_config_in(directory.parent)
         requires = _read_requires_python(directory / _PYPROJECT) if above.source is None else None
         return above if requires is None else _with_target(above, requires)
 
@@ -225,18 +225,18 @@ def _config_error(path: Path, prefix: str, written: object, error: msgspec.Valid
         if key.startswith(f"{scope}.groups[...]"):
             rest = key.removeprefix(f"{scope}.groups[...]")
             groups = _table_in(_table_in(cast("Document", written), scope), "groups")
-            key = f"{scope}.groups.{_failing_name(groups, GroupTable)}{rest}"
+            key = f"{scope}.groups.{_first_invalid_name(groups, GroupTable)}{rest}"
 
     return ConfigError(path=path, key=(prefix + key).rstrip("."), reason=reason)
 
 
-def _failing_name(written: Document, struct: type[msgspec.Struct]) -> str:
+def _first_invalid_name(written: Document, struct: type[msgspec.Struct]) -> str:
     """The name of the first of the tables written, of names the user chose, that its struct does not take."""
     tables: dict[str, object] = {name: entry for name, entry in written.items() if isinstance(entry, dict)}
-    return next(name for name, entry in tables.items() if not _converts_to(entry, struct))
+    return next(name for name, entry in tables.items() if not _is_valid(entry, struct))
 
 
-def _converts_to(written: object, struct: type[msgspec.Struct]) -> bool:
+def _is_valid(written: object, struct: type[msgspec.Struct]) -> bool:
     try:
         msgspec.convert(written, struct)
     except msgspec.ValidationError:

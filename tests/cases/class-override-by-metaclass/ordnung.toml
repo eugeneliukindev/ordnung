@@ -1,0 +1,3 @@
+[[class.overrides]]
+match = { metaclass = ["myorm.ModelMeta"] }
+group-order = ["*"]

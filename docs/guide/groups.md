@@ -23,7 +23,7 @@ group-order = ["field", "changes", "property", "method"]
 | Table | Its groups stand in |
 | --- | --- |
 | `[tool.ordnung.module.groups]` | `module.group-order` |
-| `[tool.ordnung.class.groups]` | `class.group-order`, `class.overrides`, `class.builtin` |
+| `[tool.ordnung.class.groups]` | `class.group-order`, `class.builtin`, `class.overrides` |
 
 ??? example "The class above, with `changes`"
 
@@ -56,6 +56,7 @@ The values of a field mean "or", the fields together "and":
 | `visibility` | `public`, `private`, `mangled`, `dunder`, `sunder` |
 | `decorator` | globs of the full name of a decorator |
 | `base` | globs of the full name of a direct base class; classes only |
+| `metaclass` | globs of the full name of the metaclass written on a class, `class A(metaclass=M)`; classes only |
 | `annotation` | globs of the full name of the annotation, such as `typing.ClassVar` or `sqlalchemy.orm.Mapped` |
 | `value` | globs of the full name of what is called, subscripted or named on the right of an assignment, such as `sqlalchemy.orm.relationship` |
 | `async` | `true` or `false` |

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from typing import TYPE_CHECKING
 
@@ -47,6 +47,16 @@ class Owner:
     member: Member
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class Dependency:
+    """A part, and a later one that depends on it at import: indices of the parts of a body."""
+
+    definer: int
+    dependent: int
+    # the part the dependent reads at import that reads the definer in turn; `None` when it reads the definer itself
+    through: int | None = field(default=None, compare=False)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Body:
     """The body of a module or of a class, in the order of the source."""
@@ -54,8 +64,7 @@ class Body:
     # `None` for the module
     owner: Owner | None
     parts: tuple[Part, ...]
-    # indices of `parts`: a part, and a later one that depends on it at import
-    dependencies: frozenset[tuple[int, int]]
+    dependencies: frozenset[Dependency]
     # indices of `parts`: a part, and another that reads what it defines, at import or later
     reads: frozenset[tuple[int, int]] = frozenset()
     # indices of `parts`: a part that reads a name at import as the scopes around know it, and a later one that binds it

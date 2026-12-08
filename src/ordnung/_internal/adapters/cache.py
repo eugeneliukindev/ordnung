@@ -53,11 +53,11 @@ class Cache:
 
     def knows_in_order(self, state: FileState) -> bool:
         """Whether the file was in order when it was as it is now."""
-        return self._load_digests(state.root).get(_key(state)) == state.digest
+        return self._read_digests(state.root).get(_key(state)) == state.digest
 
     def remember_in_order(self, state: FileState) -> None:
         """Note the file as in order as it is now; `save` writes it."""
-        self._load_digests(state.root)[_key(state)] = state.digest
+        self._read_digests(state.root)[_key(state)] = state.digest
         self._remembered.add(state.root)
 
     def save(self) -> None:
@@ -87,7 +87,7 @@ class Cache:
             if other.is_dir() and other.name != self._version:
                 shutil.rmtree(other, ignore_errors=True)
 
-    def _load_digests(self, root: Path) -> dict[str, str]:
+    def _read_digests(self, root: Path) -> dict[str, str]:
         if root not in self._digests:
             stored = root / _DIRECTORY / self._version / "in-order.json"
             try:

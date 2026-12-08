@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import msgspec
 import pathspec
 
-from ordnung._internal.config.presets import builtin_order_of, preset_of
+from ordnung._internal.config.presets import BUILTIN_ORDERS, PRESETS
 from ordnung._internal.config.schema import (
     NAME_SLOT,
     PRESET_ORDER,
@@ -29,8 +29,10 @@ from ordnung._internal.domain.conditions import (
     Anything,
     Assigned,
     DecoratedBy,
+    DecoratedOutside,
     Inherits,
     IsAsync,
+    Metaclass,
     Named,
     Visible,
 )
@@ -50,7 +52,6 @@ from ordnung._internal.reorder import Settings
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
-    from ordnung._internal.adapters.formatters import FormatterName
     from ordnung._internal.config.schema import ClassOrderTable, FileOverrideTable, SettingsTable
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.order import Entry
@@ -76,17 +77,18 @@ class FileSettings:
     A preset fills what the tables leave out; `"..."` in an order is the order of the preset written out in its place.
     """
 
-    __slots__ = ("_written", "table")
+    __slots__ = ("_built", "_for_file", "_override_specs", "_written", "table")
 
     def __init__(self, written: SettingsTable) -> None:
         """Take the tables as the user writes them, or as overrides leave them."""
         self._written = written
         self.table = _with_presets(written)
-
-    @property
-    def formatter(self) -> FormatterName:
-        """The formatter a file goes through once ordnung changed it."""
-        return self.table.formatter
+        self._override_specs = [
+            pathspec.GitIgnoreSpec.from_lines(override.files) for override in self.table.file_overrides
+        ]
+        # the files of a project share a few sets of overrides: each set is laid over and built once
+        self._for_file: dict[tuple[int, ...], FileSettings] = {}
+        self._built: Settings | None = None
 
     @property
     def encoded(self) -> bytes:
@@ -95,35 +97,38 @@ class FileSettings:
 
     def for_file(self, relative: str) -> FileSettings:
         """The settings of a file, by its path from the config: each override whose patterns match it laid over."""
-        applied = [
-            override
-            for override in self.table.file_overrides
-            if pathspec.GitIgnoreSpec.from_lines(override.files).match_file(relative)
-        ]
-
-        # each override is checked as the config is read; groups only add up, so together they hold too
-        return FileSettings(reduce(_laid_over, applied, self.table))
+        applied = tuple(index for index, spec in enumerate(self._override_specs) if spec.match_file(relative))
+        if applied not in self._for_file:
+            overrides = [self.table.file_overrides[index] for index in applied]
+            # each override is checked as the config is read; groups only add up, so together they hold too
+            self._for_file[applied] = FileSettings(reduce(_with_override, overrides, self.table))
+        return self._for_file[applied]
 
     def build(self) -> Settings:
         """What a file is reordered by.
 
         Raises `ConfigMistake` for the first mistake: of a group, of an order, of the match of an order of some classes.
         """
-        return _build_settings(self.table)
+        if self._built is None:
+            self._built = _build_settings(self.table)
+        return self._built
 
     def mistake(self) -> ConfigMistake | None:
         """The first mistake of the settings, of an override laid over them, or a group of the user in no order."""
-        overridden = [
-            (f"overrides[{index}].", _laid_over(self.table, override))
-            for index, override in enumerate(self.table.file_overrides)
+        variants = [
+            ("", self),
+            *(
+                (f"overrides[{index}].", FileSettings(_with_override(self.table, override)))
+                for index, override in enumerate(self.table.file_overrides)
+            ),
         ]
-        for under, table in (("", self.table), *overridden):
+        for under, settings in variants:
             try:
-                _build_settings(table)
+                settings.build()
             except ConfigMistake as mistake:
                 return ConfigMistake(key=f"{under}{mistake.key}", reason=mistake.reason)
 
-        return _unused_group_mistake(self._written)
+        return _unused_group_mistake(self._written, resolved=[variant.table for _, variant in variants])
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -135,7 +140,7 @@ class _OrderNames:
     groups: Mapping[str, GroupTable]
     body_kind: BodyKind
 
-    def written_out(  # noqa: WPS231 - a case for each kind of written entry, inside a nested order or not
+    def resolve_entries(  # noqa: WPS231 - a case for each kind of written entry, inside a nested order or not
         self,
         written_entries: Sequence[str | NestedOrderTable],
         *,
@@ -154,7 +159,7 @@ class _OrderNames:
                     raise ConfigMistake(key=self.key, reason=reason)
 
                 self._check_below(written_entry.group, inner, nest=nest)
-                yield from self.written_out(written_entry.group_order, nest=inner, sort=written_entry.sort or sort)
+                yield from self.resolve_entries(written_entry.group_order, nest=inner, sort=written_entry.sort or sort)
             elif written_entry == REST and nest is not None:
                 yield nest.name, nest, sort
             else:
@@ -213,26 +218,26 @@ def _with_presets(table: SettingsTable) -> SettingsTable:
     place. The groups add up: those of the preset, of each built-in order of classes, then of the user, each replacing
     one of the same name. Settings resolved once come out of it the same.
     """
-    preset = preset_of(table.preset)
+    preset = PRESETS[table.preset]
 
     class_groups = dict(preset.class_.groups)
     for name in table.class_.builtin:
-        class_groups.update(builtin_order_of(name).groups)
+        class_groups.update(BUILTIN_ORDERS[name].groups)
 
     module_order = preset.module.group_order or ()
     class_order = preset.class_.group_order or ()
     module_table = msgspec.structs.replace(
         table.module,
-        group_order=_expanded(table.module.group_order, preset=module_order),
+        group_order=_with_preset_order(table.module.group_order, preset=module_order),
         groups={**(preset.module.groups), **table.module.groups},
     )
     class_table = msgspec.structs.replace(
         table.class_,
-        group_order=_expanded(table.class_.group_order, preset=class_order),
+        group_order=_with_preset_order(table.class_.group_order, preset=class_order),
         groups={**class_groups, **table.class_.groups},
         class_orders=tuple(
             msgspec.structs.replace(
-                class_order_table, group_order=_expanded(class_order_table.group_order, preset=class_order)
+                class_order_table, group_order=_with_preset_order(class_order_table.group_order, preset=class_order)
             )
             for class_order_table in table.class_.class_orders
         ),
@@ -242,12 +247,11 @@ def _with_presets(table: SettingsTable) -> SettingsTable:
 
 
 def _build_settings(table: SettingsTable) -> Settings:
-    """What a file is reordered by, of its settings, resolved first if they are not.
+    """What a file is reordered by, of its settings resolved.
 
     Raises `ConfigMistake` for the first mistake of the settings: of a group, of an order, of the match of an order of
     some classes.
     """
-    table = _with_presets(table)
     class_groups = table.class_.groups
     _check_groups(table)
 
@@ -268,7 +272,7 @@ def _build_settings(table: SettingsTable) -> Settings:
         for index, order in enumerate(table.class_.class_orders)
     ]
     builtin = [
-        _build_class_order(f"class.builtin.{name}", builtin_order_of(name).order, groups=class_groups, sort=table.sort)
+        _build_class_order(f"class.builtin.{name}", BUILTIN_ORDERS[name].order, groups=class_groups, sort=table.sort)
         for name in table.class_.builtin
     ]
 
@@ -282,17 +286,23 @@ def _build_settings(table: SettingsTable) -> Settings:
         ),
         class_orders=ClassOrders(orders=(*own, *builtin), default=default),
         section_comments=table.section_comments,
-        safe_decorators=(*table.safe_decorators, *table.extend_safe_decorators),
+        registers=DecoratedOutside(*table.safe_decorators, *table.extend_safe_decorators),
+        registering_bases=Inherits(*table.registering_bases, *table.extend_registering_bases),
         target_version=table.target_version,
     )
 
 
-def _unused_group_mistake(table: SettingsTable) -> ConfigMistake | None:  # noqa: WPS210 - each body of each table
+def _unused_group_mistake(  # noqa: WPS210 - each body of each table
+    table: SettingsTable,
+    *,
+    resolved: Sequence[SettingsTable],
+) -> ConfigMistake | None:
     """The first group of the user, of the config or of an override, that no order of its body lists.
 
-    Takes the settings as the user writes them, not resolved: the groups of the preset need no order.
+    Takes the settings as the user writes them, not resolved: the groups of the preset need no order. The orders are
+    those of `resolved`: the settings, and each override laid over them.
     """
-    listed = _listed_names(table)
+    listed = _listed_names(resolved)
     overrides = [
         (f"overrides[{index}].", override.module or ModuleTable(), override.class_ or ClassTable())
         for index, override in enumerate(table.file_overrides)
@@ -328,6 +338,7 @@ def _build_filter(group: GroupTable, builtin: Mapping[str, BuiltinGroup]) -> Con
         (group.name, Named),
         (group.decorator, DecoratedBy),
         (group.base, Inherits),
+        (group.metaclass, Metaclass),
         (group.annotation, Annotated),
         (group.value, Assigned),
     )
@@ -369,7 +380,7 @@ def _build_order(
         body_kind=body_kind,
     )
 
-    for name, entry, entry_sort in names.written_out(written_entries):
+    for name, entry, entry_sort in names.resolve_entries(written_entries):
         if name in listed:
             raise ConfigMistake(key=key, reason=f"`{name}` is listed twice")
         listed.append(name)
@@ -396,16 +407,15 @@ def _check_groups(table: SettingsTable) -> None:
                 raise ConfigMistake(key=f"{body_kind}.groups.{name}", reason=reason)
 
 
-def _listed_names(table: SettingsTable) -> dict[BodyKind, set[str]]:
-    """The names the orders of each body list, in the settings and in each override laid over them."""
-    base = _with_presets(table)
+def _listed_names(resolved: Sequence[SettingsTable]) -> dict[BodyKind, set[str]]:
+    """The names the orders of each body list, in any of the settings."""
     listed: dict[BodyKind, set[str]] = {BodyKind.MODULE: set(), BodyKind.CLASS: set()}
 
-    for variant in (base, *(_with_presets(_laid_over(base, override)) for override in table.file_overrides)):
+    for variant in resolved:
         class_orders = (
             variant.class_.group_order or (),
             *(override.group_order for override in variant.class_.class_orders),
-            *(builtin_order_of(name).order.group_order for name in variant.class_.builtin),
+            *(BUILTIN_ORDERS[name].order.group_order for name in variant.class_.builtin),
         )
         listed[BodyKind.MODULE].update(_names_in(variant.module.group_order or ()))
         listed[BodyKind.CLASS].update(name for order in class_orders for name in _names_in(order))
@@ -433,7 +443,9 @@ def _build_class_order(
     return ClassOrder(
         name=class_order.name or key.removeprefix("class.builtin."),
         match=_build_filter(
-            GroupTable(kind=match.kind, name=match.name, base=match.base, decorator=match.decorator),
+            GroupTable(
+                kind=match.kind, name=match.name, base=match.base, decorator=match.decorator, metaclass=match.metaclass
+            ),
             module_builtin,
         ),
         order=_build_order(
@@ -447,7 +459,7 @@ def _build_class_order(
     )
 
 
-def _expanded(
+def _with_preset_order(
     order: tuple[str | NestedOrderTable, ...] | None,
     *,
     preset: tuple[str | NestedOrderTable, ...],
@@ -484,7 +496,7 @@ def _group_mistake(name: str, group: GroupTable, *, body_kind: BodyKind) -> str 
     ):
         return "the name of a built-in group is taken"
     if group == GroupTable(sort=group.sort):
-        return "a group needs a filter: kind, name, visibility, decorator, base, annotation, value or async"
+        return "a group needs a filter: kind, name, visibility, decorator, base, metaclass, annotation, value or async"
 
     unknown = next((kind for kind in group.kind if kind not in of_body), None)
     if unknown is not None:
@@ -495,7 +507,7 @@ def _group_mistake(name: str, group: GroupTable, *, body_kind: BodyKind) -> str 
     return None
 
 
-def _laid_over(table: SettingsTable, override: FileOverrideTable) -> SettingsTable:
+def _with_override(table: SettingsTable, override: FileOverrideTable) -> SettingsTable:
     """The settings with what an override sets in place of theirs.
 
     Each key set replaces the one of the settings, but the groups of `module` and of `class`, which add to theirs.

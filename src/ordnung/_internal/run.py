@@ -138,7 +138,7 @@ class Run:
             state=state,
             source=source,
             settings=settings,
-            formatter=self.formatter or settings.formatter,
+            formatter=self.formatter or settings.table.formatter,
             known_in_order=self.cache.knows_in_order(state),
         )
 

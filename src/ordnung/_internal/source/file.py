@@ -4,27 +4,34 @@ from __future__ import annotations
 
 import ast
 import codecs
+import sys
+import warnings
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Self, override
 
 from ordnung._internal.domain.body import Barrier, Body, Owner, Part
-from ordnung._internal.source.code_parts import CodePart, Line, Span, join, split
+from ordnung._internal.source.code_parts import CodePart, join, split
 from ordnung._internal.source.comments import skips_file
-from ordnung._internal.source.lines import SourceLines, StatementLines, first_line
-from ordnung._internal.source.members import MemberReader, bound_names
+from ordnung._internal.source.lines import SourceLines
 from ordnung._internal.source.names import PartReads
 from ordnung._internal.source.scopes import Scopes
+from ordnung._internal.source.statements import body_spans, imports_lazy_annotations
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Generator, Sequence
 
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.planner import Plan
     from ordnung._internal.source.code_parts import CodeSection, SectionComments
     from ordnung._internal.source.lines import Comment
-    from ordnung._internal.source.scopes import Scope
+    from ordnung._internal.source.statements import BodySpans, Span
+
+
+# each level of a tree takes a few calls to read: this reads a tree as deep as `ast` parses
+_READING_RECURSION_LIMIT = 20_000
 
 
 class SourceError(Exception):
@@ -101,14 +108,14 @@ class SourceFile:
 
         bom = codecs.BOM_UTF8 if source.startswith(codecs.BOM_UTF8) else b""
         module, lines = _parse(source.removeprefix(bom))
-        reader = _Reader(
-            lines,
-            Scopes(module),
-            section_comments=section_comments,
-            eager_annotations=not target_version.lazy_annotations and not _has_lazy_annotations(module),
-            registers=registers,
-        )
-        return cls(source, lines, reader.read(module), bom)
+        with _deep_recursion():
+            scopes = Scopes(module)
+            eager_annotations = not target_version.lazy_annotations and not imports_lazy_annotations(module)
+            read = [
+                _read_body(body, scopes, section_comments=section_comments, eager_annotations=eager_annotations)
+                for body in body_spans(module, lines, scopes, registers=registers)
+            ]
+        return cls(source, lines, read, bom)
 
     def without(self, comment: Comment) -> bytes:
         """The source with one of its `comments` taken out of its line, as if it was never written."""
@@ -133,7 +140,7 @@ class SourceFile:
             self._source.removeprefix(self._bom)
         ):  # pragma: no cover  # a bug
             raise UnexpectedChangeError
-        ast.parse(output)
+        _parse_quietly(output)
         return output
 
 
@@ -147,119 +154,6 @@ class _ReadBody:
     first: int
     # the last line of its parts; the comments that end it, after them, stay where they are
     last: int
-
-
-class _Reader:
-    """Reads the bodies of a module: each class inside a body before the body, the module last."""
-
-    __slots__ = ("_eager_annotations", "_lines", "_registers", "_scopes", "_section_comments", "_statement_lines")
-
-    def __init__(
-        self,
-        lines: SourceLines,
-        scopes: Scopes,
-        *,
-        section_comments: SectionComments,
-        eager_annotations: bool,
-        registers: Condition,
-    ) -> None:
-        self._lines = lines
-        self._statement_lines = StatementLines(lines)
-        self._scopes = scopes
-        self._section_comments = section_comments
-        self._eager_annotations = eager_annotations
-        self._registers = registers
-
-    def read(self, module: ast.Module) -> list[_ReadBody]:
-        """The bodies of a module, each class inside a body before the body."""
-        read = list(self._classes_in(module, ()))
-        if module.body:
-            # the lines above the first statement head the module: they stay
-            above = first_line(module.body[0]) - 1
-            read.append(self._body(module.body, above, owner=None, scope=self._scopes.module))
-        return read
-
-    def _classes_in(self, node: ast.AST, classes: tuple[str, ...]) -> Iterator[_ReadBody]:
-        statements = (child for child in ast.iter_child_nodes(node) if not isinstance(child, ast.expr))
-        # a class is made by a statement alone: no expression holds one
-        for child in statements:
-            inside = (*classes, child.name) if isinstance(child, ast.ClassDef) else classes
-            yield from self._classes_in(child, inside)
-            if isinstance(child, ast.ClassDef):
-                body = self._class(child, ".".join(inside))
-                if body is not None:
-                    yield body
-
-    def _class(self, node: ast.ClassDef, name: str) -> _ReadBody | None:
-        header_end = self._statement_lines.header_end(node)
-        if header_end >= node.body[0].lineno:
-            # a class on one line
-            return None
-
-        scope = self._scopes.of_class[node]
-        around = scope.parent
-        if around is None:  # pragma: no cover  # a class is inside a module at least
-            raise AssertionError(node)
-        owner = Owner(name=name, line=node.lineno, member=self._member_reader(around, frozenset()).member_of((node,)))
-        return self._body(node.body, header_end, owner=owner, scope=scope)
-
-    def _body(self, statements: Sequence[ast.stmt], above: int, *, owner: Owner | None, scope: Scope) -> _ReadBody:
-        """A body read from its statements; the lines after line `above` and before them go with the first."""
-        spans = self._spans(statements, above)
-        code_parts = split(spans, section_comments=self._section_comments)
-        reader = self._member_reader(scope, frozenset(name for span in spans for name in bound_names(span.statements)))
-        part_reads = PartReads(
-            code_parts,
-            scope,
-            self._scopes,
-            eager_annotations=self._eager_annotations,
-            registers=lambda function: self._registers.matches(reader.member_of((function,))),
-        )
-
-        body = Body(
-            owner=owner,
-            parts=tuple(_part_of(code_parts, index, reader) for index in range(len(code_parts))),
-            dependencies=frozenset(part_reads.dependencies()),
-            reads=frozenset(part_reads.reads(_receivers(owner))),
-            shadows=frozenset(part_reads.shadows()),
-        )
-        top = spans[0].first - len(spans[0].leading)
-        return _ReadBody(body=body, code_parts=code_parts, first=top, last=spans[-1].last)
-
-    def _spans(self, statements: Sequence[ast.stmt], above: int) -> list[Span]:
-        """The statements of a body by the lines they take: those of a line together, as `a = 1; b = 2`."""
-        same_line: list[list[ast.stmt]] = []
-        for statement in statements:
-            if same_line and statement.lineno == same_line[-1][-1].end_lineno:
-                same_line[-1].append(statement)
-            else:
-                same_line.append([statement])
-
-        spans: list[Span] = []
-        for on_lines in map(tuple, same_line):
-            start = first_line(on_lines[0])
-            last = self._statement_lines.last(on_lines[-1])
-            leading = tuple(
-                Line(self._lines.text(line), None if self._lines.is_blank(line) else self._lines.comment(line))
-                for line in range(above + 1, start)
-            )
-            spans.append(
-                Span(
-                    statements=on_lines,
-                    leading=leading,
-                    first=start,
-                    last=last,
-                    naming_comments=self._statement_lines.naming_comments(on_lines),
-                )
-            )
-            above = last
-        return spans
-
-    def _member_reader(self, scope: Scope, member_names: frozenset[str]) -> MemberReader:
-        return MemberReader(
-            qualified_names=lambda node, line: self._scopes.qualified_names(node, scope, line=line),
-            member_names=member_names,
-        )
 
 
 class _Writer:
@@ -297,6 +191,28 @@ class _Writer:
         return self.lines_of(span.first, span.last, writing=body)
 
 
+@contextmanager
+def _deep_recursion() -> Generator[None]:
+    """Let the reading of a tree recurse as deep as the tree nests; raise `SourceError` for one nested deeper still.
+
+    A generated expression, as a polynomial of thousands of terms, nests deeper than the 1000 calls Python allows.
+    """
+    allowed = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(allowed, _READING_RECURSION_LIMIT))
+    try:
+        yield
+    except RecursionError as error:
+        raise SourceError(line=1, column=0, reason="the code nests too deep for ordnung to read") from error
+    finally:
+        sys.setrecursionlimit(allowed)
+
+
+def _parse_quietly(source: bytes) -> ast.Module:
+    """The tree of a source, with no `SyntaxWarning`: an invalid escape in a string is for the linters of the code."""
+    with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
+        return ast.parse(source)
+
+
 def _parse(text: bytes) -> tuple[ast.Module, SourceLines]:
     """A source parsed, and its lines; a source with no end of line at its end read as if it had one.
 
@@ -304,24 +220,51 @@ def _parse(text: bytes) -> tuple[ast.Module, SourceLines]:
     """
     ended = text if not text or text.endswith((b"\n", b"\r")) else b"".join((text, b"\n"))
     try:
-        return ast.parse(ended), SourceLines(ended)
+        return _parse_quietly(ended), SourceLines(ended)
     except SyntaxError as error:
         # from 0, as `offset` counts from 1
         column = max((error.offset or 1) - 1, 0)
         raise SourceError(line=error.lineno or 1, column=column, reason=error.msg) from error
 
 
-def _part_of(code_parts: Sequence[CodePart | CodeSection], index: int, reader: MemberReader) -> Part:
+def _read_body(
+    body: BodySpans,
+    scopes: Scopes,
+    *,
+    section_comments: SectionComments,
+    eager_annotations: bool,
+) -> _ReadBody:
+    """A body cut into its parts, and what the parts read of each other."""
+    code_parts = split(body.spans, section_comments=section_comments)
+    part_reads = PartReads(
+        code_parts,
+        body.scope,
+        scopes,
+        eager_annotations=eager_annotations,
+        registers=body.registers,
+    )
+    read = Body(
+        owner=body.owner,
+        parts=tuple(_part_of(code_parts, index) for index in range(len(code_parts))),
+        dependencies=frozenset(part_reads.dependencies()),
+        reads=frozenset(part_reads.reads(_receivers(body.owner))),
+        shadows=frozenset(part_reads.shadows()),
+    )
+    first, last = body.spans[0], body.spans[-1]
+    return _ReadBody(body=read, code_parts=code_parts, first=first.first - len(first.leading), last=last.last)
+
+
+def _part_of(code_parts: Sequence[CodePart | CodeSection], index: int) -> Part:
     code_part = code_parts[index]
     if not isinstance(code_part, CodePart):
         # a section heads the part right below it
         below = code_parts[index + 1]
-        line = below.first_statement.lineno if isinstance(below, CodePart) else 0
+        line = below.spans[0].line if isinstance(below, CodePart) else 0
         return Part(holds=Barrier.SECTION, line=line, column=0)
 
-    statement = code_part.first_statement
-    holds = Barrier.CODE if code_part.is_barrier else reader.member_of(code_part.spans[0].statements)
-    return Part(holds=holds, line=statement.lineno, column=statement.col_offset)
+    span = code_part.spans[0]
+    holds = Barrier.CODE if code_part.is_barrier else span.member
+    return Part(holds=holds, line=span.line, column=span.column)
 
 
 def _receivers(owner: Owner | None) -> frozenset[str]:
@@ -330,19 +273,6 @@ def _receivers(owner: Owner | None) -> frozenset[str]:
     if owner is None:
         return frozenset()
     return frozenset(("self", "cls", owner.name.rpartition(".")[2]))
-
-
-def _has_lazy_annotations(module: ast.Module) -> bool:
-    """Whether a module imports `annotations` from `__future__`, which makes its annotations lazy.
-
-    Such an import stands at the top of the module, nowhere else.
-    """
-    return any(
-        isinstance(node, ast.ImportFrom)
-        and node.module == "__future__"
-        and any(alias.name == "annotations" for alias in node.names)
-        for node in module.body
-    )
 
 
 def _code_lines(source: bytes) -> list[bytes]:

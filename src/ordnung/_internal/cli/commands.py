@@ -14,18 +14,18 @@ from ordnung import __version__
 from ordnung._internal.adapters.formatters import FormatterName, FormatterNotFoundError
 from ordnung._internal.cli.files import CommandFiles
 from ordnung._internal.cli.report import (
-    RULES,
     FormatMode,
     OutputFormat,
+    display_path,
+    find_violations_in_files,
     render_diff,
     render_format_summary,
     render_groups,
     render_statistics,
     render_violations,
-    shown,
-    violations_in_files,
 )
 from ordnung._internal.config.loader import ConfigError
+from ordnung._internal.violations import RULES
 
 _ISSUES = "https://github.com/eugeneliukindev/ordnung/issues"
 
@@ -153,7 +153,7 @@ def check(  # noqa: WPS211, WPS216, WPS231 - the options of click, a branch for 
 
     mode = CheckMode.from_flags(fix=fix, diff=diff)
     file_results = files.reorder()
-    violations = violations_in_files(file_results.files)
+    violations = find_violations_in_files(file_results.files)
     if mode is CheckMode.DIFF:
         click.echo(render_diff(file_results.changed), nl=False)
     elif mode is CheckMode.FIX:
@@ -190,7 +190,9 @@ def format_(
     if mode is FormatMode.DIFF:
         click.echo(render_diff(file_results.changed), nl=False)
     elif mode is FormatMode.CHECK:
-        click.echo("".join(f"Would reformat: {shown(changed.path)}\n" for changed in file_results.changed), nl=False)
+        click.echo(
+            "".join(f"Would reformat: {display_path(changed.path)}\n" for changed in file_results.changed), nl=False
+        )
     else:
         files.write(file_results)
 
@@ -205,21 +207,24 @@ def format_(
 
 
 @commands.command()
-@click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("paths", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
 @click.option(
     "--config",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="Take this file of the config, in place of the nearest one.",
 )
-def groups(path: Path, config: Path | None) -> None:
-    """Show the group of each member of a file, and why a member stays where its group does not put it."""
-    files = CommandFiles(paths=(path,), config=config, formatter=FormatterName.NONE, cache=False)
+def groups(paths: tuple[Path, ...], config: Path | None) -> None:
+    """Show the group of each member of the files, and why a member stays where its group does not put it."""
+    files = CommandFiles(paths=paths, config=config, formatter=FormatterName.NONE, cache=False)
 
     file_results = files.reorder()
+    shown_files = (
+        render_groups(file_result.path, file_result.source, file_result.reordered.placements)
+        for file_result in file_results.files
+    )
+    click.echo("\n".join(shown_files), nl=False)
     if file_results.errors:
         sys.exit(ExitCode.ERROR)
-    file_result = file_results.files[0]
-    click.echo(render_groups(file_result.path, file_result.source, file_result.reordered.placements), nl=False)
 
 
 @commands.command()

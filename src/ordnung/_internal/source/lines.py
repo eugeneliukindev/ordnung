@@ -1,17 +1,10 @@
-"""The lines of a module as written: each as bytes with its end, the comment on it, and the lines of a statement."""
+"""The lines of a module as written: each as bytes with its end, and the comment on it."""
 
 from __future__ import annotations
 
-import ast
 import io
 import tokenize
 from dataclasses import dataclass
-from itertools import takewhile
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from ordnung._internal.source.members import Statements
-    from ordnung._internal.source.scopes import Definition
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -83,95 +76,6 @@ class SourceLines:  # noqa: WPS214 - each question asked of the lines of a sourc
     def __len__(self) -> int:
         """How many lines there are."""
         return len(self._lines)
-
-
-class StatementLines:
-    """The lines a statement of a module takes, and the comments on the lines that name a member."""
-
-    __slots__ = ("_lines",)
-
-    def __init__(self, lines: SourceLines) -> None:
-        """Take the lines of the module."""
-        self._lines = lines
-
-    def last(self, statement: ast.stmt) -> int:
-        """The last line of a statement, with the comments at the end of its last block that are as deep as the block."""
-        end = statement.end_lineno or statement.lineno
-        block = last_block(statement)
-        if not block or self._lines.indent(block[0].lineno) != block[0].col_offset:
-            # no block, or one on the line of its header
-            return end
-
-        depth = block[0].col_offset
-        between = takewhile(self._lines.is_between, range(end + 1, len(self._lines) + 1))
-        as_deep = takewhile(lambda line: self._lines.is_blank(line) or self._lines.indent(line) >= depth, between)
-        return max((line for line in as_deep if not self._lines.is_blank(line)), default=end)
-
-    def header_end(self, node: Definition) -> int:
-        """The line that ends the header of a definition, the line of its colon: that of its body, for a body on it."""
-        first = node.body[0]
-        if self._lines.indent(first.lineno) != first.col_offset:
-            # the body goes on, after the colon, on the line of the header
-            return first.lineno
-        line = first.lineno - 1
-        while line > node.lineno and self._lines.is_between(line):
-            line -= 1
-        return line
-
-    def naming_comments(self, statements: Statements) -> tuple[str, ...]:
-        """The comments at the end of the lines that name a member: its decorators, and its `def`, `class` or line."""
-        match statements:
-            case [ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() as definition]:
-                ends = [decorator.end_lineno or decorator.lineno for decorator in definition.decorator_list]
-                ends.append(self.header_end(definition))
-            case [statement] if last_block(statement):
-                # a compound statement names no member
-                ends = []
-            case _:
-                ends = [statements[-1].end_lineno or statements[-1].lineno]
-        return tuple(comment for line in ends if (comment := self._lines.comment(line)) is not None)
-
-
-def first_line(statement: ast.stmt) -> int:
-    match statement:
-        case (
-            ast.FunctionDef(decorator_list=[first, *_])
-            | ast.AsyncFunctionDef(decorator_list=[first, *_])
-            | ast.ClassDef(decorator_list=[first, *_])
-        ):
-            return first.lineno
-        case _:
-            return statement.lineno
-
-
-def last_block(statement: ast.stmt) -> list[ast.stmt]:  # noqa: WPS212 - a return for each compound statement
-    """The block a compound statement ends with; none for a simple statement."""
-    match statement:
-        case (
-            ast.FunctionDef(body=body)
-            | ast.AsyncFunctionDef(body=body)
-            | ast.ClassDef(body=body)
-            | ast.With(body=body)
-            | ast.AsyncWith(body=body)
-        ):
-            return body
-        case (
-            ast.If(body=body, orelse=orelse)
-            | ast.For(body=body, orelse=orelse)
-            | ast.AsyncFor(body=body, orelse=orelse)
-            | ast.While(body=body, orelse=orelse)
-        ):
-            return orelse or body
-        case ast.Try(orelse=orelse, finalbody=finalbody) | ast.TryStar(orelse=orelse, finalbody=finalbody) if (
-            finalbody or orelse
-        ):
-            return finalbody or orelse
-        case ast.Try(handlers=[*_, last]) | ast.TryStar(handlers=[*_, last]):
-            return last.body
-        case ast.Match(cases=cases):
-            return cases[-1].body
-        case _:
-            return []
 
 
 def _end(line: bytes) -> bytes:

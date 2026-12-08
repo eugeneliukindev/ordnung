@@ -36,6 +36,7 @@ pip install ordnung
 
     - A linter that reports members out of order, and a formatter that puts them in order: `ordnung check`,
       `ordnung format`.
+    - Works with no config: install it and run `ordnung check`.
     - The order is yours: groups, their order, where private members go, orders for some classes and some files.
     - It never breaks the code: what a member depends on as the module is imported stays above it.
     - Three presets to start from; `ordnung` is the default and our recommendation.

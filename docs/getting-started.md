@@ -10,9 +10,9 @@ ordnung works with no config: it orders by [the default preset](presets.md#ordnu
 | `ordnung check --diff` | shows what would change |
 | `ordnung check --fix` | reorders the files |
 | `ordnung format` | reorders the files and says how many changed |
-| `ordnung groups FILE` | shows the group of each member, and what keeps it in place |
+| `ordnung groups PATHS` | shows the group of each member, and what keeps it in place |
 | `ordnung rule ORD001` | explains a code |
-| `ordnung server` | the language server of [the editor](guide/editors.md) |
+| `ordnung server` | the language server of [the editor](guide/tools.md#in-the-editor) |
 
 Every option is in [Commands](reference/commands.md).
 
@@ -30,7 +30,7 @@ group-order = ["field", "property", "method", "*"]
 | Key | What it sets | Told in |
 | --- | --- | --- |
 | `preset` | a whole order to start from | [Presets](presets.md) |
-| `formatter` | the formatter of each file ordnung changed | [Other settings](guide/settings.md#formatter) |
+| `formatter` | the formatter of each file ordnung changed | [With other tools](guide/tools.md#a-formatter) |
 | `class.group-order` | the order of the groups of a class | [The order of groups](guide/group-order.md) |
 
 ## With pre-commit or prek
@@ -38,7 +38,7 @@ group-order = ["field", "property", "method", "*"]
 ```yaml
 repos:
   - repo: https://github.com/eugeneliukindev/ordnung
-    rev: v0.4.0
+    rev: v0.5.0
     hooks:
       - id: ordnung-format    # or ordnung-check, which only reports; add `args: [--fix]` to reorder too
 ```

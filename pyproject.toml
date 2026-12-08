@@ -1,6 +1,6 @@
 [project]
 name = "ordnung"
-version = "0.4.0"
+version = "0.5.0"
 description = "Puts the members of Python modules and classes in the order you configure: a check and a fix"
 readme = "README.md"
 requires-python = ">=3.12,<3.16"  # each new Python is added once the tests pass on it
@@ -143,19 +143,21 @@ per-file-ignores = [
     # a condition for each fact of a member, the words the tables of the groups are written in
     "src/ordnung/_internal/domain/conditions.py: WPS202",
     "src/ordnung/_internal/domain/groups.py: WPS235",
+    "src/ordnung/_internal/domain/rules.py: WPS201, WPS202",  # a rule for each thing that keeps a part above another
     "src/ordnung/_internal/source/members.py: WPS202",  # a function for each kind of statement
     "src/ordnung/_internal/domain/planner.py: WPS201, WPS202",  # the plan and the sort it rests on
     "src/ordnung/_internal/source/file.py: WPS201, WPS202",  # the reader and the writer of a file
+    "src/ordnung/_internal/source/statements.py: WPS201, WPS202",  # each fact of a statement the reading takes
     "src/ordnung/_internal/cli/commands.py: WPS201, WPS202, WPS235",  # the commands, and all they print
     "src/ordnung/_internal/cli/files.py: WPS201",  # the run of a command: the config, the files, the cache, the output
     "src/ordnung/_internal/cli/server.py: WPS201",  # the language server: the protocol, the config and the run
     "src/ordnung/_internal/reorder.py: WPS201",  # one file reordered, where the source, the plans and the comments meet
     "src/ordnung/_internal/run.py: WPS201",  # the run, where the parts of ordnung meet
-    # the orders of the presets, written out as the user writes them
-    "src/ordnung/_internal/config/presets.py: WPS226",
+    # the orders of the presets, written out as the user writes them, in tables by name that nothing changes
+    "src/ordnung/_internal/config/presets.py: WPS226, WPS407",
     "src/ordnung/_internal/config/schema.py: WPS202",  # the tables of the config, and how the user writes them
     "src/ordnung/_internal/config/loader.py: WPS202",  # each step of finding a config and reading its TOML
-    "src/ordnung/_internal/config/builder.py: WPS201, WPS202",  # it turns each table into the object of the domain it stands for
+    "src/ordnung/_internal/config/builder.py: WPS201, WPS202, WPS235",  # it turns each table into the object of the domain it stands for
     "src/ordnung/_internal/cli/report.py: WPS201, WPS202",  # what every command prints, in each format
     # a rule for each kind of statement that moves or goes with another
     "src/ordnung/_internal/source/code_parts.py: WPS202",
@@ -171,7 +173,7 @@ name = "The command line over the run over the config over the reordering of a f
 type = "layers"
 layers = [
     "ordnung._internal.cli",
-    "ordnung._internal.run",
+    "ordnung._internal.run | ordnung._internal.violations",
     "ordnung._internal.config",
     "ordnung._internal.reorder | ordnung._internal.adapters",
     "ordnung._internal.source",
