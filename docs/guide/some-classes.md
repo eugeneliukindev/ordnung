@@ -19,10 +19,100 @@ group-order = ["fixture", "name:setup_method", "factories", "test", "*"]
 
 | Key | Required | Value |
 | --- | --- | --- |
-| `match` | yes | the classes: `kind` (groups of a module, such as `enum`), `name`, `base`, `decorator`; `{}` matches all |
+| `match` | yes | the classes: `kind` (groups of a module, such as `enum`), `name`, `base`, `decorator`, `metaclass`; `{}` matches all |
 | `group-order` | yes | [the order of the groups](group-order.md) of a class, of [`class.groups`](groups.md) among them |
 | `name` | no | how `ordnung groups` names it; `class.overrides[<index>]` when left out |
 | `plain-assignments` | no | an assignment with no annotation is a `"class-variable"` (default) or a `"field"`, as in Django |
+
+## A class kept as written
+
+Some classes mean something by the order of their members, in a way ordnung cannot see: an ORM that makes the
+columns of a table in the order of its fields, a registry that reads the attributes of a class in order. Give them
+one entry, `"*"`: every member goes to it, and inside it the members keep the order they are written in.
+
+```toml
+[[tool.ordnung.class.overrides]]
+name = "orm-models"
+match = { metaclass = ["myorm.ModelMeta"] }  # or base, decorator, name
+group-order = ["*"]
+```
+
+=== "Before"
+
+    ```python
+    from myorm import ModelMeta
+
+
+    class User(metaclass=ModelMeta):
+        def save(self):
+            pass
+
+        LIMIT = 10
+        name = "user"
+
+
+    class Report:
+        def save(self):
+            pass
+
+        LIMIT = 10
+    ```
+
+=== "Without the override"
+
+    ```python
+    from myorm import ModelMeta
+
+
+    class User(metaclass=ModelMeta):
+        LIMIT = 10
+        name = "user"
+
+        def save(self):
+            pass
+
+
+    class Report:
+        LIMIT = 10
+
+        def save(self):
+            pass
+    ```
+
+    Both classes take the order of the preset.
+
+=== "With the override"
+
+    ```python
+    from myorm import ModelMeta
+
+
+    class User(metaclass=ModelMeta):
+        def save(self):
+            pass
+
+        LIMIT = 10
+        name = "user"
+
+
+    class Report:
+        LIMIT = 10
+
+        def save(self):
+            pass
+    ```
+
+    `User` stays as written; `Report` matches no override and takes the order of the preset.
+
+!!! warning
+
+    `"*"` keeps the order of the source by [`sort`](group-order.md#sort): with `sort = "name"` in the config, the
+    members of such a class are sorted by name.
+
+- `metaclass` matches the metaclass written on the class itself, `class User(metaclass=ModelMeta)`. A class that gets
+  its metaclass from a base matches by `base`.
+- A metaclass or `__init_subclass__` that registers the subclasses in order is another case: the classes themselves
+  keep their order, see [`registering-bases`](keep-in-place.md#registering-bases).
 
 ## Built-in orders
 

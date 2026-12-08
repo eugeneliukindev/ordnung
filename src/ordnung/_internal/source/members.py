@@ -95,9 +95,13 @@ def statement_of(statements: Statements) -> Statement:  # noqa: PLR0911, WPS212 
             return Statement.FUNCTION
         case [ast.ClassDef()]:
             return Statement.CLASS
-        case [ast.If(test=test)] if _is_type_checking(test):
+        case [ast.If(test=ast.Name(id="TYPE_CHECKING") | ast.Attribute(attr="TYPE_CHECKING"))]:
             return Statement.TYPE_CHECKING_BLOCK
-        case [ast.If(test=test)] if _is_main(test):
+        case [
+            ast.If(
+                test=ast.Compare(left=ast.Name(id="__name__"), ops=[ast.Eq()], comparators=[ast.Constant("__main__")])
+            )
+        ]:
             return Statement.MAIN
         case [ast.If() | ast.Try() as block] if _holds_only_imports(block):
             return Statement.IMPORT
@@ -153,22 +157,6 @@ def _name_of(statements: Statements) -> str:
 def _arguments_of(call: ast.Call) -> Iterator[ast.expr]:
     yield from call.args
     yield from (keyword.value for keyword in call.keywords)
-
-
-def _is_type_checking(test: ast.expr) -> bool:
-    match test:
-        case ast.Name(id="TYPE_CHECKING") | ast.Attribute(attr="TYPE_CHECKING"):
-            return True
-        case _:
-            return False
-
-
-def _is_main(test: ast.expr) -> bool:
-    match test:
-        case ast.Compare(left=ast.Name(id="__name__"), ops=[ast.Eq()], comparators=[ast.Constant(value="__main__")]):
-            return True
-        case _:
-            return False
 
 
 def _holds_only_imports(block: ast.If | ast.Try) -> bool:

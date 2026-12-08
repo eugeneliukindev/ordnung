@@ -6,7 +6,7 @@
 | `uv tool install ordnung` | a tool of its own |
 | `uv add --dev ordnung` | the dev dependencies of a project |
 | `pip install "ordnung[ruff]"` | with ruff, to format each file ordnung changes; or `ordnung[black]` |
-| `pip install "ordnung[lsp]"` | with the language server, for [the editor](guide/editors.md) |
+| `pip install "ordnung[lsp]"` | with the language server, for [the editor](guide/tools.md#in-the-editor) |
 
 Python 3.12 to 3.15, with or without the GIL.
 

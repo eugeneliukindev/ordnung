@@ -58,10 +58,6 @@ class UserGroup:
     # the sort of the order when not set
     sort: Sort | None = None
 
-    def matches(self, member: Member) -> bool:
-        """Whether a member is of the group."""
-        return self.condition.matches(member)
-
 
 @dataclass(frozen=True, slots=True)
 class Rest:
@@ -126,7 +122,7 @@ class Order:
         groups as deep, on two branches of the tree, a variant for a kind of name wins, as `private-method`, then the one
         earlier in the order. A private member with no variant listed goes to `mangled` or `private`, when listed.
         """
-        user_group = next(((at, group) for at, group in self._user_groups if group.matches(member)), None)
+        user_group = next(((at, group) for at, group in self._user_groups if group.condition.matches(member)), None)
         if user_group is not None:
             at, group = user_group
             return Rank(entry_index=at, group=group.name, sort=group.sort or self._sort)
@@ -167,10 +163,6 @@ class ClassOrder:
     order: Order
     assignments_are_fields: bool
 
-    def matches(self, member: Member) -> bool:
-        """Whether the order is for a class, by the class itself as a member."""
-        return self.match.matches(member)
-
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ClassOrders:
@@ -181,4 +173,4 @@ class ClassOrders:
 
     def order_for(self, member: Member) -> ClassOrder:
         """The order of a class, by the class itself as a member: the first that matches, else the default."""
-        return next((order for order in self.orders if order.matches(member)), self.default)
+        return next((order for order in self.orders if order.match.matches(member)), self.default)

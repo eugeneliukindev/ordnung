@@ -4,17 +4,18 @@
 
 | Key | Default | Told in |
 | --- | --- | --- |
-| `target-version` | from `requires-python`, else `"py312"` | [`target-version`](../guide/settings.md#target-version) |
+| `preset` | `"ordnung"` | [Presets](../presets.md) |
 | `exclude`, `extend-exclude` | the tools, caches and environments of a project, `[]` | [Some files](../guide/some-files.md#files-left-out) |
 | `respect-gitignore` | `true` | [Some files](../guide/some-files.md#files-left-out) |
-| `section-comments` | `"barrier"` | [`section-comments`](../guide/settings.md#section-comments) |
-| `sort` | `"source"` | [`sort`](../guide/settings.md#sort) |
-| `safe-decorators`, `extend-safe-decorators` | [the default list](../reference/keys.md#the-default-config), `[]` | [`safe-decorators`](../guide/settings.md#safe-decorators) |
-| `formatter` | `"none"` | [`formatter`](../guide/settings.md#formatter) |
-| `preset` | `"ordnung"` | [`preset`](../presets.md) |
+| `sort` | `"source"` | [The order of groups](../guide/group-order.md#sort) |
+| `section-comments` | `"barrier"` | [Keep in place](../guide/keep-in-place.md#section-comments) |
+| `formatter` | `"none"` | [With other tools](../guide/tools.md#a-formatter) |
+| `safe-decorators`, `extend-safe-decorators` | [the default list](../reference/keys.md#the-default-config), `[]` | [Keep in place](../guide/keep-in-place.md#safe-decorators) |
+| `registering-bases`, `extend-registering-bases` | the models of Django and of SQLAlchemy, `[]` | [Keep in place](../guide/keep-in-place.md#registering-bases) |
+| `target-version` | from `requires-python`, else `"py312"` | [The config](../guide/configuration.md#target-version) |
 | `module.group-order`, `class.group-order` | those of the preset | [The order of groups](../guide/group-order.md) |
 | `module.groups`, `class.groups` | none, those of the preset | [Groups of your own](../guide/groups.md) |
-| `class.overrides`, `class.builtin` | none | [Some classes](../guide/some-classes.md) |
+| `class.builtin`, `class.overrides` | none | [Some classes](../guide/some-classes.md) |
 | `overrides` | none | [Some files](../guide/some-files.md) |
 
 ## A full config
@@ -24,15 +25,16 @@ the guides linked in [All keys](#all-keys) tell each in full.
 
 ```toml
 [tool.ordnung]
-target-version = "py312"                # "py312" to "py315"; not set: from requires-python
+preset = "ordnung"                      # "ordnung" | "pep8" | "cce": the orders and groups to start from
 exclude = [".git", ".venv", "build", "dist"]  # patterns of .gitignore; replaces the default list
 extend-exclude = ["migrations/"]        # adds to exclude
 respect-gitignore = true                # what .gitignore files ignore is left out too
-section-comments = "barrier"            # "barrier" | "attach": what a comment with a blank line below it does
 sort = "source"                         # inside a group: "source" | "name" | "calls"
-extend-safe-decorators = ["app.cache.*"]  # adds to safe-decorators: decorators that register nothing
+section-comments = "barrier"            # "barrier" | "attach": what a comment with a blank line below it does
 formatter = "ruff"                      # "none" | "ruff" | "black": each file ordnung changed goes through it
-preset = "ordnung"                      # "ordnung" | "pep8" | "cce": the orders and groups to start from
+extend-safe-decorators = ["app.cache.*"]  # adds to safe-decorators: decorators that register nothing
+extend-registering-bases = ["app.plugins.Plugin"]  # adds to registering-bases: their subclasses keep their order
+target-version = "py312"                # "py312" to "py315"; not set: from requires-python
 
 # ---------------------------------------------------------------- the order of a module, top down
 [tool.ordnung.module]
@@ -74,7 +76,7 @@ internals = { kind = ["method"], visibility = ["private", "mangled"] }  # also p
 # ---------------------------------------------------------------- an order of some classes
 [[tool.ordnung.class.overrides]]        # the first whose match matches a class wins
 name = "commands"                       # how ordnung names it in its reports
-match = { kind = ["dataclass"], name = ["*Command"] }  # also base and decorator; all must match
+match = { kind = ["dataclass"], name = ["*Command"] }  # also base, decorator and metaclass; all must match
 group-order = ["docstring", "field", "name:execute", "..."]
 plain-assignments = "field"             # "class-variable" | "field": what x = 1 is in such a class
 
@@ -84,8 +86,8 @@ files = ["tests/**"]                    # patterns of .gitignore, from the direc
 sort = "name"
 extend-safe-decorators = ["pytest.mark.*"]
 module.group-order = ["...", "fixture", "test"]
-class.groups.factories = { kind = ["method"], name = ["make_*"] }  # groups add to those above
 class.group-order = ["factories", "..."]
+class.groups.factories = { kind = ["method"], name = ["make_*"] }  # groups add to those above
 ```
 
 ## The default config
@@ -96,7 +98,7 @@ The settings with no config. The orders and the groups come from the preset: see
 
     ```toml
     [tool.ordnung]
-    target-version = "py312"     # not set: from requires-python; from 3.14 annotations are lazy
+    preset = "ordnung"           # "ordnung" | "pep8" | "cce": the orders and groups to start from
     exclude = [
         ".bzr", ".direnv", ".eggs", ".git", ".git-rewrite", ".hg", ".ipynb_checkpoints", ".mypy_cache", ".nox",
         ".pants.d", ".pyenv", ".pytest_cache", ".pytype", ".ruff_cache", ".svn", ".tox", ".venv", ".vscode",
@@ -104,8 +106,9 @@ The settings with no config. The orders and the groups come from the preset: see
     ]   # replaces the default list
     extend-exclude = []          # adds to it
     respect-gitignore = true     # what .gitignore files ignore is left out too
-    section-comments = "barrier" # "barrier" | "attach"
     sort = "source"              # the order inside a group: "source" | "name" | "calls"
+    section-comments = "barrier" # "barrier" | "attach"
+    formatter = "none"           # "none" | "ruff" | "black": what each file ordnung changed goes through
     # decorators that register nothing: what they decorate moves freely; the rest keep their order among themselves
     safe-decorators = [
         "abc.abstractmethod",
@@ -135,6 +138,8 @@ The settings with no config. The orders and the groups come from the preset: see
         "warnings.deprecated",
     ]
     extend-safe-decorators = []  # adds to it
-    formatter = "none"           # "none" | "ruff" | "black": what each file ordnung changed goes through
-    preset = "ordnung"           # "ordnung" | "pep8" | "cce": the groups and the orders below
+    # base classes that register their subclasses in order: those classes keep their order among themselves
+    registering-bases = ["django.db.models.Model", "sqlalchemy.orm.DeclarativeBase"]
+    extend-registering-bases = []  # adds to it
+    target-version = "py312"     # not set: from requires-python; from 3.14 annotations are lazy
     ```

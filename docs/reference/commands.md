@@ -12,6 +12,7 @@ The commands are in [Use](../getting-started.md). Their options:
 | `--check` | format | changes nothing; exits with 1 when a file would change |
 | `--diff` | format | prints the diff, changes nothing, even beside `--check`; exits with 1 when a file would change |
 | `PATHS` | both | the files and directories to read; `.` when none is given |
+| `PATHS` | groups | the files and directories to show; one at least |
 | `--config PATH` | both | takes this file of the config for every file, in place of the nearest one |
 | `--formatter none\|ruff\|black` | both | puts each file ordnung changed through this formatter, in place of `formatter` of the config |
 | `--exclude GLOB` | both | a pattern of what to leave out, in place of `exclude` of the config; may be given again |

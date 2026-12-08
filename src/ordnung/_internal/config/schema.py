@@ -74,6 +74,7 @@ SAFE_DECORATORS = (
     "typing.runtime_checkable",
     "warnings.deprecated",
 )
+REGISTERING_BASES = ("django.db.models.Model", "sqlalchemy.orm.DeclarativeBase")
 
 _CLASS = "class"
 
@@ -111,8 +112,8 @@ class _Table(msgspec.Struct, frozen=True, forbid_unknown_fields=True, rename="ke
 class GroupTable(_Table, frozen=True, omit_defaults=True):
     """A group of the user: the members that match all of its filters; a filter of a list matches by any of its values.
 
-    `kind` names built-in groups, each with the groups below it; `name`, `decorator`, `base`, `annotation` and
-    `value` are globs of full names.
+    `kind` names built-in groups, each with the groups below it; `name`, `decorator`, `base`, `metaclass`,
+    `annotation` and `value` are globs of full names.
     """
 
     kind: tuple[str, ...] = ()
@@ -120,6 +121,7 @@ class GroupTable(_Table, frozen=True, omit_defaults=True):
     visibility: tuple[Visibility, ...] = ()
     decorator: tuple[str, ...] = ()
     base: tuple[str, ...] = ()
+    metaclass: tuple[str, ...] = ()
     annotation: tuple[str, ...] = ()
     value: tuple[str, ...] = ()
     is_async: bool | None = msgspec.field(default=None, name="async")
@@ -155,6 +157,7 @@ class MatchTable(_Table, frozen=True, omit_defaults=True):
     name: tuple[str, ...] = ()
     base: tuple[str, ...] = ()
     decorator: tuple[str, ...] = ()
+    metaclass: tuple[str, ...] = ()
 
 
 class ClassOrderTable(_Table, frozen=True, omit_defaults=True):
@@ -184,20 +187,22 @@ class SettingsTable(_Table, frozen=True):
     The orders and the groups of `module` and of `class` left out take those of the preset.
     """
 
-    target_version: TargetVersion = TargetVersion.PY312
+    preset: Preset = Preset.ORDNUNG
 
     # patterns of `.gitignore`
     exclude: tuple[str, ...] = EXCLUDE
     extend_exclude: tuple[str, ...] = ()
     respect_gitignore: bool = True
 
-    section_comments: SectionComments = SectionComments.BARRIER
     sort: Sort = Sort.SOURCE
+    section_comments: SectionComments = SectionComments.BARRIER
+    formatter: FormatterName = FormatterName.NONE
     safe_decorators: tuple[str, ...] = SAFE_DECORATORS
     extend_safe_decorators: tuple[str, ...] = ()
-    formatter: FormatterName = FormatterName.NONE
+    registering_bases: tuple[str, ...] = REGISTERING_BASES
+    extend_registering_bases: tuple[str, ...] = ()
+    target_version: TargetVersion = TargetVersion.PY312
 
-    preset: Preset = Preset.ORDNUNG
     module: ModuleTable = msgspec.field(default_factory=ModuleTable)
     class_: ClassTable = msgspec.field(default_factory=ClassTable, name=_CLASS)
 
@@ -212,5 +217,6 @@ class FileOverrideTable(_Table, frozen=True, omit_defaults=True):
 
     sort: Sort | None = None
     extend_safe_decorators: tuple[str, ...] | None = None
+    extend_registering_bases: tuple[str, ...] | None = None
     module: ModuleTable | None = None
     class_: ClassTable | None = msgspec.field(default=None, name=_CLASS)

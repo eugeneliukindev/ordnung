@@ -11,11 +11,11 @@ import msgspec
 import pytest
 
 from ordnung._internal.config.loader import read_config_file
-from ordnung._internal.config.presets import builtin_order_of, preset_of
+from ordnung._internal.config.presets import BUILTIN_ORDERS, PRESETS
 from ordnung._internal.config.schema import BuiltinOrder, ClassOrderTable, GroupTable, Preset, SettingsTable
 from ordnung._internal.reorder import reorder
 
-PRESETS = Path(__file__).parent.parent / "docs" / "presets.md"
+PRESETS_PAGE = Path(__file__).parent.parent / "docs" / "presets.md"
 SOME_CLASSES = Path(__file__).parent.parent / "docs" / "guide" / "some-classes.md"
 
 # every kind of member of a class, out of every order the presets know
@@ -111,12 +111,12 @@ def test_preset_puts_class_in_order_its_linter_takes(tmp_path: Path, preset: Pre
 
 @pytest.mark.parametrize("preset", [pytest.param(preset, id=preset.value) for preset in Preset])
 def test_docs_write_each_preset_out(preset: Preset) -> None:
-    block = re.search(rf"## `{re.escape(preset)}`\n.*?```toml\n(?P<toml>.*?)```", PRESETS.read_text(), re.DOTALL)
+    block = re.search(rf"## `{re.escape(preset)}`\n.*?```toml\n(?P<toml>.*?)```", PRESETS_PAGE.read_text(), re.DOTALL)
     assert block is not None
 
     written = msgspec.convert(tomllib.loads(block["toml"])["tool"]["ordnung"], SettingsTable)
 
-    assert (written.module, written.class_) == (preset_of(preset).module, preset_of(preset).class_)
+    assert (written.module, written.class_) == (PRESETS[preset].module, PRESETS[preset].class_)
 
 
 @pytest.mark.parametrize("order", [pytest.param(order, id=order.value) for order in BuiltinOrder])
@@ -131,8 +131,12 @@ def test_docs_write_each_builtin_order_out(order: BuiltinOrder) -> None:
     groups = msgspec.convert(written["class"].get("groups", {}), dict[str, GroupTable])
     override = msgspec.convert(written["class"]["overrides"][0], ClassOrderTable)
 
-    shipped = builtin_order_of(order)
+    shipped = BUILTIN_ORDERS[order]
     assert (groups, msgspec.structs.replace(override, name=None)) == (shipped.groups, shipped.order)
+
+
+def test_every_preset_and_builtin_order_has_its_tables() -> None:
+    assert (set(PRESETS), set(BUILTIN_ORDERS)) == (set(Preset), set(BuiltinOrder))
 
 
 def _found(module: Path, code: str, source: str | None = None) -> str:

@@ -106,11 +106,7 @@ def _ruff() -> str:
         find = getattr(importlib.import_module(name), "find_ruff_bin", None)
         if find is not None:
             return str(find())
-
-    found = shutil.which(name)
-    if found is None:
-        raise FormatterNotFoundError(formatter=name)
-    return found
+    return _on_path(name)
 
 
 def _black() -> tuple[str, ...]:
@@ -119,8 +115,12 @@ def _black() -> tuple[str, ...]:
 
     if importlib.util.find_spec(name) is not None:
         return (sys.executable, "-m", name)
+    return (_on_path(name),)
 
+
+def _on_path(name: FormatterName) -> str:
+    """The binary of a formatter on the PATH; raises `FormatterNotFoundError` when there is none."""
     found = shutil.which(name)
     if found is None:
         raise FormatterNotFoundError(formatter=name)
-    return (found,)
+    return found

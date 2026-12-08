@@ -258,6 +258,8 @@ _SPECIAL = Visible(Visibility.DUNDER, Visibility.SUNDER)
 IS_FIELD = (
     (Is(Statement.ANNOTATION) & ~Annotated("typing*.ClassVar")) | (Is(Statement.ASSIGNMENT) & AssignmentsAreFields())
 ) & ~_SPECIAL
+# `__dunder__: int` is a field to dataclasses and attrs, not to pydantic: its place among the fields is kept all the same
+MAY_BE_FIELD = IS_FIELD | (Is(Statement.ANNOTATION) & ~Annotated("typing*.ClassVar") & _SPECIAL)
 # `title = property(_get)` and `__iter__ = values` are methods written as assignments
 _IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | RefersToMember())
 

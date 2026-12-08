@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 from collections import Counter
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -10,11 +9,11 @@ from typing import TYPE_CHECKING, Self
 
 from ordnung._internal.domain.member import Statement
 from ordnung._internal.source.comments import Pragma, is_noqa, parse_pragma
-from ordnung._internal.source.members import Statements, bound_names, statement_of
-from ordnung._internal.source.scopes import Definition, Function
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+    from ordnung._internal.source.statements import Line, Span
 
 
 class SectionComments(StrEnum):
@@ -22,31 +21,6 @@ class SectionComments(StrEnum):
 
     BARRIER = "barrier"
     ATTACH = "attach"
-
-
-@dataclass(frozen=True, slots=True)
-class Line:
-    """A line between statements: blank, or a comment alone."""
-
-    # as written, with its end
-    text: bytes
-    # `None` for a blank line
-    comment: str | None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class Span:
-    """Statements as written: the lines above them, their own lines, and the comments on the lines that name them."""
-
-    statements: Statements
-    # the blank and comment lines between the statements above and these
-    leading: tuple[Line, ...]
-    # their first line, the first decorator of a definition; from 1
-    first: int
-    # their last line, with the comments that end a block of theirs
-    last: int
-    # at the end of a decorator, of the `def` or `class`, or of a simple statement
-    naming_comments: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,12 +35,7 @@ class CodePart:
     @property
     def bound_names(self) -> set[str]:
         """The names the statements of the part bind by a definition or an assignment."""
-        return {name for span in self.spans for name in bound_names(span.statements)}
-
-    @property
-    def first_statement(self) -> ast.stmt:
-        """The statement the part starts with, which names it."""
-        return self.spans[0].statements[0]
+        return {name for span in self.spans for name in span.binds}
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +54,7 @@ def split(spans: Sequence[Span], *, section_comments: SectionComments) -> list[C
             parts.append(CodeSection(heading))
 
         previous = parts[-1] if parts else None
-        if isinstance(previous, CodePart) and _goes_with(span, previous.spans[-1]):
+        if isinstance(previous, CodePart) and span.goes_with_previous:
             parts[-1] = CodePart((*previous.spans, span), previous.is_barrier or switched_off, previous.headed)
         else:
             parts.append(CodePart((span,), _stays(span, switched_off=switched_off, first=not parts), len(heading)))
@@ -231,8 +200,8 @@ def _groups_differ(entry_index: int | None, other: int | None) -> bool:
 
 
 def _is_definition(part: CodePart, *, last: bool = False) -> bool:
-    statements = part.spans[-1 if last else 0].statements
-    return len(statements) == 1 and isinstance(statements[0], Definition)
+    span = part.spans[-1] if last else part.spans[0]
+    return span.member.statement in {Statement.FUNCTION, Statement.CLASS}
 
 
 def _heading(lines: tuple[Line, ...], *, section_comments: SectionComments) -> tuple[Line, ...]:
@@ -256,7 +225,7 @@ def _stays(span: Span, *, switched_off: bool, first: bool) -> bool:
     """Whether statements stay where they are: under `# ordnung: off`, under a noqa of ordnung, or run for an effect."""
     if switched_off or any(map(is_noqa, span.naming_comments)):
         return True
-    match statement_of(span.statements):
+    match span.member.statement:
         case Statement.OTHER:
             return True
         case Statement.DOCSTRING:
@@ -264,33 +233,3 @@ def _stays(span: Span, *, switched_off: bool, first: bool) -> bool:
             return not first
         case _:
             return False
-
-
-def _goes_with(span: Span, previous: Span) -> bool:
-    """Whether statements move with those above them: an overload, a setter, the docstring of an attribute."""
-    match span.statements, previous.statements:
-        case [ast.FunctionDef() | ast.AsyncFunctionDef() as function], [
-            ast.FunctionDef() | ast.AsyncFunctionDef() as above
-        ]:
-            return function.name == above.name and (
-                _has_overload(above)
-                or any(_decorates_name(decorator, function.name) for decorator in function.decorator_list)
-            )
-        case [_], [ast.Assign() | ast.AnnAssign() | ast.TypeAlias()] if not span.leading:
-            return statement_of(span.statements) is Statement.DOCSTRING
-        case _:
-            return False
-
-
-def _has_overload(function: Function) -> bool:
-    # shortcut: by the written name, `overload` or `<module>.overload`; the full names through the imports come later
-    return any(
-        (isinstance(decorator, ast.Name) and decorator.id == "overload")
-        or (isinstance(decorator, ast.Attribute) and decorator.attr == "overload")
-        for decorator in function.decorator_list
-    )
-
-
-def _decorates_name(decorator: ast.expr, name: str) -> bool:
-    """`@name.setter` and the like: a decorator that is an attribute of the function defined above."""
-    return isinstance(decorator, ast.Attribute) and isinstance(decorator.value, ast.Name) and decorator.value.id == name

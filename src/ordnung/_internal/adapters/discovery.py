@@ -62,13 +62,13 @@ class FileFinder:
         """
         root = self._root.absolute()
         return any(
-            (spec := self._load_gitignore(parent)) is not None
+            (spec := self._read_gitignore(parent)) is not None
             and _matches(spec, path.relative_to(parent).as_posix(), directory=directory)
             for parent in reversed(path.parents)
             if parent.is_relative_to(root)
         )
 
-    def _load_gitignore(self, directory: Path) -> pathspec.GitIgnoreSpec | None:
+    def _read_gitignore(self, directory: Path) -> pathspec.GitIgnoreSpec | None:
         if directory not in self._gitignores:
             gitignore = directory / ".gitignore"
             lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.is_file() else None

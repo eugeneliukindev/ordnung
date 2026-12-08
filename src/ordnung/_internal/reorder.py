@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Self
 
-from ordnung._internal.domain.conditions import DecoratedOutside
 from ordnung._internal.domain.planner import Planner
 from ordnung._internal.source.comments import Pragma, has_ordnung_code, parse_pragma
 from ordnung._internal.source.file import SourceFile
@@ -14,6 +13,7 @@ from ordnung._internal.source.file import SourceFile
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
+    from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.order import ClassOrders, Order
     from ordnung._internal.domain.planner import Move, Placement, Plan
     from ordnung._internal.source.code_parts import SectionComments
@@ -34,8 +34,10 @@ class Settings:
     module_order: Order
     class_orders: ClassOrders
     section_comments: SectionComments
-    # globs of the decorators that register nothing
-    safe_decorators: tuple[str, ...]
+    # a member whose decorator may register it
+    registers: Condition
+    # a class whose base registers its subclasses in order
+    registering_bases: Condition
     target_version: TargetVersion
 
 
@@ -88,15 +90,19 @@ def reorder(source: bytes, settings: Settings) -> ReorderResult:
 
 def _planned(source: bytes, settings: Settings) -> tuple[SourceFile, list[Plan]]:
     """A source read, and the plan of each of its bodies."""
-    registers = DecoratedOutside(*settings.safe_decorators)
     source_file = SourceFile.read(
         source,
         section_comments=settings.section_comments,
         target_version=settings.target_version,
-        registers=registers,
+        registers=settings.registers,
     )
 
-    planner = Planner(module_order=settings.module_order, class_orders=settings.class_orders, registers=registers)
+    planner = Planner(
+        module_order=settings.module_order,
+        class_orders=settings.class_orders,
+        registers=settings.registers,
+        registering_bases=settings.registering_bases,
+    )
     return source_file, [planner.plan(body) for body in source_file.bodies]
 
 
@@ -104,7 +110,7 @@ def _unknown_pragmas(source_file: SourceFile) -> Iterator[CommentMistake]:
     """Each `# ordnung: <word>` of a word ordnung does not know, which does nothing."""
     for comment in source_file.comments:
         word = parse_pragma(comment.text)
-        if word is not None and word not in set(Pragma):
+        if word is not None and word not in Pragma:
             yield CommentMistake(
                 mistake=Mistake.UNKNOWN_PRAGMA, line=comment.line, column=comment.column, text=comment.text
             )

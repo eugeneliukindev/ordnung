@@ -5,12 +5,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from ordnung._internal.cli.report import RULES
 from ordnung._internal.domain.body import Barrier
 from ordnung._internal.domain.conditions import Anything
 from ordnung._internal.source.code_parts import SectionComments
 from ordnung._internal.source.comments import is_noqa
 from ordnung._internal.source.file import SourceFile, TargetVersion
+from ordnung._internal.violations import RULES
 
 if TYPE_CHECKING:
     from ordnung._internal.domain.body import Body
