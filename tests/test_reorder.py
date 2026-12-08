@@ -100,6 +100,14 @@ def test_expression_nested_deeper_than_python_recurses_is_read() -> None:
     assert result.source.startswith(b"TOTAL = a + a")
 
 
+@pytest.mark.parametrize("terms", [30_000, 100_000])
+def test_expression_nested_deeper_than_ordnung_reads_is_a_source_error(terms: int) -> None:
+    source = b"TOTAL = " + b" + ".join([b"a"] * terms) + b"\n"
+
+    with pytest.raises(SourceError, match="nests too deep"):
+        reorder(source, FileSettings(SettingsTable()).build())
+
+
 def _settings(case: Path) -> Settings:
     config = case / "ordnung.toml"
     return (read_config_file(config).settings if config.exists() else FileSettings(SettingsTable())).build()

@@ -107,8 +107,8 @@ class SourceFile:
             return cls(source, None, ())
 
         bom = codecs.BOM_UTF8 if source.startswith(codecs.BOM_UTF8) else b""
-        module, lines = _parse(source.removeprefix(bom))
         with _deep_recursion():
+            module, lines = _parse(source.removeprefix(bom))
             scopes = Scopes(module)
             eager_annotations = not target_version.lazy_annotations and not imports_lazy_annotations(module)
             read = [
