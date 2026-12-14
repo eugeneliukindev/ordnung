@@ -92,15 +92,23 @@ test = [
     "strict-no-cover>=0.1.1,<0.2",
 ]
 typing = [
+    "basedpyright>=1.40.2,<2",
     "mypy>=2.4.1,<3",
     "pyrefly>=1.5.0,<2.0.0",
-    "pyright>=1.1.414,<2",
     "ty>=1.2.0,<2",
 ]
 
 [build-system]
 requires = ["uv-build>=0.13.9,<0.14"]
 build-backend = "uv_build"
+
+# The Python of the environment, while mypy checks the lowest one, 3.12: both ends of the range are seen.
+[tool.basedpyright]
+venvPath = "."
+venv = ".venv"
+include = ["src", "tests", "noxfile.py"]
+exclude = ["tests/cases"]  # the code the tests reorder, out of order on purpose
+typeCheckingMode = "strict"
 
 [tool.coverage.run]
 patch = ["subprocess"]  # the language server runs in a process of its own, as an editor starts it
@@ -231,14 +239,6 @@ implicit-any-empty-container = false
 implicit-any-lambda = false
 unused-ignore = true
 
-# The Python of the environment, while mypy checks the lowest one, 3.12: both ends of the range are seen.
-[tool.pyright]
-venvPath = "."
-venv = ".venv"
-include = ["src", "tests", "noxfile.py"]
-exclude = ["tests/cases"]  # the code the tests reorder, out of order on purpose
-typeCheckingMode = "strict"
-
 [tool.pytest]
 # importlib keeps the tests off the path, so they cannot import each other
 addopts = ["--import-mode=importlib", "-ra", "--durations=5"]
@@ -317,7 +317,7 @@ toml-version = "v1.0.0"
 indent-width = 4
 line-width = 120
 
-# One more checker of types, strict, over what pyright reads: it catches what the others miss.
+# One more checker of types, strict, over what basedpyright reads: it catches what the others miss.
 [tool.ty.src]
 include = ["src", "tests", "noxfile.py"]
 exclude = ["tests/cases"]  # the code the tests reorder, out of order on purpose
