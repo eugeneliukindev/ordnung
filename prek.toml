@@ -50,10 +50,10 @@ hooks = [
         pass_filenames = false
     },
     {
-        id = "pyright",
-        name = "pyright",
+        id = "basedpyright",
+        name = "basedpyright",
         language = "system",
-        entry = "just pyright",
+        entry = "just basedpyright",
         types = ["python"],
         pass_filenames = false
     },

@@ -13,6 +13,7 @@
   <a href="https://pypistats.org/packages/ordnung"><img src="https://img.shields.io/pypi/dm/ordnung?color=2b5b84" alt="PyPI downloads"></a>
   <a href="https://www.python.org"><img src="https://img.shields.io/badge/python-3.12%2B-2b5b84?logo=python&logoColor=white" alt="Python 3.12+"></a>
   <a href="https://mypy-lang.org"><img src="https://www.mypy-lang.org/static/mypy_badge.svg" alt="Checked with mypy"></a>
+  <a href="https://docs.basedpyright.com"><img src="https://img.shields.io/endpoint?url=https://docs.basedpyright.com/latest/badge.json" alt="Checked with basedpyright"></a>
   <a href="https://docs.astral.sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-2b5b84?logo=ruff&logoColor=white" alt="Lint: ruff"></a>
   <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/license-MIT-f7b500" alt="License: MIT"></a>
 </p>
