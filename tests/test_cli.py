@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import runpy
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -13,8 +14,6 @@ from ordnung._internal.cli.commands import commands, main
 from ordnung._internal.reorder import reorder
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from ordnung._internal.reorder import ReorderResult, Settings
 
 OUT_OF_ORDER = "def run():\n    pass\n\n\nLIMIT = 1\n"
@@ -250,7 +249,7 @@ def test_message_names_block_with_no_name_by_its_group(project: Path) -> None:
 
     result = _run("check", "app.py", "--output-format", "concise")
 
-    assert result.stdout.splitlines()[0] == "app.py:8:1: ORD001 the import block must come after import `typing`"
+    assert result.stdout.splitlines()[0] == "app.py:8:1: ORD001 the type-checking block must come after import `typing`"
 
 
 @pytest.mark.usefixtures("project")
@@ -290,6 +289,27 @@ def test_verbose_names_each_file_read() -> None:
     result = _run("format", "--check", "--verbose")
 
     assert result.stderr == "Reading app.py\nReading clean.py\n"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param(("check", "--fix"), id="check-fix"),
+        pytest.param(("format",), id="format"),
+    ],
+)
+def test_moved_constants_share_one_block(project: Path, arguments: tuple[str, ...]) -> None:
+    module = project / "app.py"
+    source = b"MIN = 1\n\n\ndef run(): ...\n\n\nMAX = 5\n"
+    module.write_bytes(source)
+
+    report = _run("check", "app.py")
+    unchanged = module.read_bytes()
+    fixed = _run(*arguments, "app.py")
+
+    assert (report.exit_code, unchanged) == (1, source)
+    assert fixed.exit_code == 0
+    assert module.read_bytes() == b"MIN = 1\nMAX = 5\n\n\ndef run(): ...\n"
 
 
 def test_check_fix_and_format_write_same_files(project: Path) -> None:
@@ -401,7 +421,52 @@ def test_version_names_installed_version() -> None:
     assert result.stdout.startswith("ordnung 0.")
 
 
-def test_file_in_order_is_not_read_again(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("source", "code"),
+    [
+        pytest.param("# ordnung: blah\nLIMIT = 1\n", "ORD003", id="unknown-pragma"),
+        pytest.param("LIMIT = 1  # noqa: ORD001\n", "ORD004", id="unused-noqa"),
+    ],
+)
+def test_cache_preserves_comment_diagnostics(project: Path, source: str, code: str) -> None:
+    (project / "clean.py").write_text(source)
+
+    first = _run("check", "clean.py")
+    second = _run("check", "clean.py")
+    uncached = _run("check", "--no-cache", "clean.py")
+
+    assert first.exit_code == second.exit_code == uncached.exit_code == 1
+    assert code in first.stdout
+    assert first.stdout == second.stdout == uncached.stdout
+
+
+def test_overlapping_paths_are_checked_once(project: Path) -> None:
+    path = project / "app.py"
+
+    result = _run("check", "app.py", ".", str(path), "--output-format", "concise")
+
+    assert result.exit_code == 1
+    assert result.stdout.count("ORD001") == 1
+
+
+def test_late_batch_failure_preserves_earlier_files(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_second(source: bytes, settings: Settings) -> ReorderResult:
+        if source == IN_ORDER.encode():
+            message = "last batch"
+            raise RuntimeError(message)
+        return reorder(source, settings)
+
+    monkeypatch.setattr("ordnung._internal.run._BATCH_SIZE", 1)
+    monkeypatch.setattr("ordnung._internal.run.reorder", fail_second)
+
+    result = _run("format", "app.py", "clean.py")
+
+    assert isinstance(result.exception, RuntimeError)
+    assert str(result.exception) == "last batch"
+    assert (project / "app.py").read_text() == OUT_OF_ORDER
+
+
+def test_clean_file_is_not_parsed_again(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _run("check")
     read: list[bytes] = []
 
@@ -502,14 +567,14 @@ def test_groups_show_group_of_each_member_and_what_holds_it(project: Path) -> No
         "    13  class      User             kept after the barrier at line 9\n"
         "  class User\n"
         "    14  method     save\n"
-        "    19  field      name             kept below the section comment above line 19\n"
+        "    19  attribute  name             kept below the section comment above line 19\n"
     )
 
 
 def test_groups_tell_group_of_user_named_barrier_from_barrier(project: Path) -> None:
     (project / "held.py").write_text(HELD)
     (project / "barrier.toml").write_text(
-        '[module]\ngroup-order = ["docstring", "constant", "barrier", "*"]\n\n'
+        '[module]\norder = ["docstring", "constant", "barrier", "*"]\n\n'
         '[module.groups]\nbarrier = { name = ["make_*"] }\n'
     )
 
@@ -518,9 +583,26 @@ def test_groups_tell_group_of_user_named_barrier_from_barrier(project: Path) -> 
     assert "kept after barrier `make_settings` at line 4: it is needed at import" in result.stdout
 
 
+def test_first_steps_match_the_cli(project: Path) -> None:
+    page = Path(__file__).resolve().parents[1] / "docs" / "tutorial" / "first-steps.md"
+    before, after = (block.split("```", 1)[0] for block in page.read_text().split("```python\n")[1:])
+    source = project / "orders.py"
+    source.write_text(before)
+
+    preview = _run("check", "--diff", "orders.py")
+    unchanged = source.read_text()
+    applied = _run("format", "orders.py")
+    checked = _run("check", "orders.py")
+
+    assert preview.exit_code == 1
+    assert unchanged == before
+    assert applied.exit_code == checked.exit_code == 0
+    assert source.read_text() == after
+
+
 def test_groups_name_order_of_class(project: Path) -> None:
     (project / "orders.toml").write_text(
-        '[[class.overrides]]\nname = "models"\nmatch = { base = ["*Model"] }\ngroup-order = ["*"]\n'
+        'class.orders.models.order = ["*"]\n[[class.rules]]\nmatch = { base = ["*Model"] }\nuse = "models"\n'
     )
     (project / "model.py").write_text("class User(Model):\n    name: str\n")
 

@@ -10,7 +10,6 @@ from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.body import Barrier
-from ordnung._internal.domain.groups import ENUM
 from ordnung._internal.domain.member import Member, Statement
 from ordnung._internal.domain.order import Sort
 from ordnung._internal.domain.rules import Reason, safety_rules
@@ -18,9 +17,10 @@ from ordnung._internal.domain.rules import Reason, safety_rules
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
+    from ordnung._internal.domain.attributes import Attributes
     from ordnung._internal.domain.body import Body, BodyKind, Owner
     from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.order import ClassOrders, Order, Rank
+    from ordnung._internal.domain.order import ClassOrderSelector, Order, Rank
     from ordnung._internal.domain.rules import Constraint, SafetyRule
 
 
@@ -66,7 +66,7 @@ class Placement:
 
     # `None` in the module
     owner: Owner | None
-    # the name of the class order that orders the class; `None` for `class.group-order`
+    # the name of the class order that orders the class; `None` for `class.order`
     order_name: str | None
     line: int
     member: GroupedMember | Barrier
@@ -91,7 +91,7 @@ class Planner:
     """Decides a body's order: the module order, or the first class order that matches."""
 
     module_order: Order
-    class_orders: ClassOrders
+    class_orders: ClassOrderSelector
     # a member whose decorator may register it
     registers: Condition
     # a class whose base registers its subclasses in order
@@ -103,9 +103,8 @@ class Planner:
         if body.owner is None:
             return _plan(body, self.module_order, rules, order_name=None)
 
-        class_order = self.class_orders.order_for(body.owner.member)
-        if class_order.assignments_are_fields or ENUM.matches(body.owner.member):
-            body = _with_fields(body)
+        class_order, attributes = self.class_orders.select(body.owner.member)
+        body = _classify_attributes(body, attributes)
         return _plan(body, class_order.order, rules, order_name=class_order.name)
 
 
@@ -124,7 +123,7 @@ class _RankedMember:
 
 def _plan(body: Body, order: Order, rules: Sequence[SafetyRule], *, order_name: str | None) -> Plan:
     ranks = [
-        _RankedMember(part.holds, order.rank(part.holds)) if isinstance(part.holds, Member) else part.holds
+        _RankedMember(part.content, order.rank(part.content)) if isinstance(part.content, Member) else part.content
         for part in body.parts
     ]
     constraints = [constraint for rule in rules for constraint in rule(body)]
@@ -138,12 +137,12 @@ def _plan(body: Body, order: Order, rules: Sequence[SafetyRule], *, order_name: 
     )
 
 
-def _with_fields(body: Body) -> Body:
-    """The body with each assignment a field, as in an Enum or a class whose order says so."""
+def _classify_attributes(body: Body, attributes: Attributes) -> Body:
+    """Classify each declaration once for both ranking and safety checks."""
     assignments = {Statement.ASSIGNMENT, Statement.ANNOTATION}
     parts = [
-        replace(part, holds=replace(part.holds, assignments_are_fields=True))
-        if isinstance(part.holds, Member) and part.holds.statement in assignments
+        replace(part, content=attributes.classify(part.content))
+        if isinstance(part.content, Member) and part.content.statement in assignments
         else part
         for part in body.parts
     ]

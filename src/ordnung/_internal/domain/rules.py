@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.body import Barrier, BodyKind
 from ordnung._internal.domain.conditions import Calls, Is, Named, PassesModuleName
-from ordnung._internal.domain.groups import APP, IS_FIELD, LOGGER, MAY_BE_FIELD, InGroup
+from ordnung._internal.domain.groups import APP, IS_ENUM_MEMBER, IS_FIELD, LOGGER, InGroup
 from ordnung._internal.domain.member import Member, Statement
 
 if TYPE_CHECKING:
@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 # its constraints over a body, each pointing forward
 type SafetyRule = Callable[[Body], Iterable[Constraint]]
 
+# An annotation can affect a generated signature even when its display group is a class variable.
+_FIELD_ORDER = Is(Statement.ANNOTATION) | IS_FIELD | IS_ENUM_MEMBER
 _HEAD = Is(Statement.DOCSTRING) | Named("__future__")
 _ENUM_HOOKS = Named("_generate_next_value_", "_ignore_")
 _IMPORTS = Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK)
@@ -39,7 +41,7 @@ class Reason(Enum):
     SHADOWS = "it binds a name read above it, which would then mean it"
     BARRIER = "nothing passes a barrier"
 
-    FIELD_ORDER = "fields keep their order"
+    FIELD_ORDER = "annotations, fields and enum members keep their relative order"
     IMPORT_ORDER = "imports keep their order"
     REGISTRATION_ORDER = "what a decorator may register keeps its order"
     SUBCLASS_ORDER = "the classes a base class registers keep their order"
@@ -78,7 +80,11 @@ def safety_rules(kind: BodyKind, *, registers: Condition, registering_bases: Con
     )
     if kind is BodyKind.MODULE:
         return rules
-    return (*rules, partial(keeps_order_among, MAY_BE_FIELD, Reason.FIELD_ORDER), partial(enum_hooks_first, IS_FIELD))
+    return (
+        *rules,
+        partial(keeps_order_among, _FIELD_ORDER, Reason.FIELD_ORDER),
+        partial(enum_hooks_first, IS_ENUM_MEMBER),
+    )
 
 
 def head_first(body: Body) -> Iterator[Constraint]:
@@ -103,7 +109,7 @@ def binders_below_readers(body: Body) -> Iterator[Constraint]:
 
 def barriers(body: Body) -> Iterator[Constraint]:
     """A barrier keeps its place: every part between two barriers stays between them."""
-    stays = [index for index, part in enumerate(body.parts) if isinstance(part.holds, Barrier)]
+    stays = [index for index, part in enumerate(body.parts) if isinstance(part.content, Barrier)]
 
     for barrier in stays:
         previous = max((other for other in stays if other < barrier), default=-1)
@@ -131,7 +137,7 @@ def subclasses_keep_order(bases: Condition, body: Body) -> Iterator[Constraint]:
     counted: set[str] = set()
     chain: list[int] = []
     for index, part in enumerate(body.parts):
-        member = part.holds
+        member = part.content
         if not isinstance(member, Member) or member.statement is not Statement.CLASS:
             continue
         if bases.matches(member) or member.bases & counted:
@@ -163,4 +169,4 @@ def enum_hooks_first(members: Condition, body: Body) -> Iterator[Constraint]:
 
 def _fits(condition: Condition, part: Part) -> bool:
     """Whether a part is a member that matches; a barrier matches nothing."""
-    return isinstance(part.holds, Member) and condition.matches(part.holds)
+    return isinstance(part.content, Member) and condition.matches(part.content)

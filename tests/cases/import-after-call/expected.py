@@ -4,7 +4,6 @@ glide = pytest.importorskip("glide")
 
 from app.glide import Backend
 
-
 LIMIT = 1
 
 

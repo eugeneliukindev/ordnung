@@ -15,95 +15,55 @@ just nox       # the tests on each Python ordnung supports
 A release goes out when a release is published on GitHub with a tag such as `v1.2.3`: the version in `pyproject.toml`
 must match the tag, and every check must pass first.
 
-## How the code is laid out
+## Where to make a change
 
-```mermaid
-flowchart TB
-    cli --> run --> config
-    config --> reorder & adapters
-    reorder & adapters --> source --> domain
-```
+Start with the behavior you want to change. The CLI and the language server use the same
+engine. Keep Click, editor messages and file writes at the edges.
 
-| Package or module | What it knows |
+| Change | Start here |
 | --- | --- |
-| `domain` | the rules of ordering, in plain Python: members, groups, orders, the safety rules, the planner |
-| `source` | `ast` and `tokenize`: reads a module into bodies of parts, writes their lines back in their permutation |
-| `reorder.py` | one file in, the same file in order out: read, plan, write |
-| `config` | the tables of the config, the presets, and the settings a file is reordered by |
-| `adapters` | the file system: which files to read, the formatters, the cache |
-| `run.py` | a run over many files, in parallel |
-| `cli` | the commands and their reports |
+| Flags, exit status, terminal output | `cli/commands.py`, `cli/options.py`, `cli/report.py` |
+| Editor requests and edits | `lsp.py` |
+| Shared rule codes, messages and source positions | `diagnostics.py` |
+| File batches, cache eligibility and formatter calls | `run.py` |
+| Directory traversal, stored digests, external commands | `adapters/` |
+| TOML and file-specific settings | `config/` |
+| Analysis of one source, including suppression comments | `reorder.py` |
+| Parsing, dependencies, comments and spacing | `source/` |
+| Type aliases and known local ancestors | `source/annotations.py` |
+| Declaration kinds for ordinary classes and models | `domain/attributes.py` |
+| Group selection, safety constraints and planning | `domain/` |
 
-Each package or module imports only those below it, never one above; import-linter checks it.
+`just check` enforces the import directions in `pyproject.toml`. The domain can plan a
+reordering without importing the parser, reading a configuration file or knowing which
+command requested it.
 
-A name comes in by `from`, as `from dataclasses import dataclass` or `from ordnung._internal.cli.report import shown`;
-a module is imported whole only where Python code imports it so, as `ast`, `re`, `json`, `tokenize`, `msgspec` or
-`click`, and read as `ast.parse`. The modules of ordnung always come in by `from`.
+### Trace one file
 
-## The words of the code
+1. `ConfigLoader` finds the closest configuration or uses the one given by `--config`.
+   During traversal, `FileSelection` asks for a filter for each directory.
+2. `ConfigFile.resolve_for(path)` selects the matching overrides. `ConfigResolver` expands
+   them in declaration order and caches each combination for that configuration.
+   `compile_settings` builds the engine's `Settings`. Both execution and `--show-settings`
+   use this result.
+3. `Run.reorder_files` checks settings and formatters before processing batches.
+   `Run.reorder_source` accepts bytes from stdin or the editor.
+4. `reorder` reads the source, plans each body and returns a `ReorderResult`. A `Body`
+   represents a module or class. A `Part` contains a movable `Member` or a fixed `Barrier`.
+   The planner records moves and explains why some members must stay in place.
+5. `FileResult` keeps the original bytes, analysis and final output. Only unchanged files
+   without diagnostics qualify for the clean cache. The CLI waits for analysis to finish
+   before writing changes. The language server returns edits to the client.
 
-One word for one thing, the same in every package:
+### Configuration vocabulary
 
-| Word | Means |
-| --- | --- |
-| body | the body of the module or of a class: what is ordered |
-| body kind | whether a body is that of the module or of a class |
-| part | what the planner orders: a member or a barrier |
-| member | a part that may move: a class, a function, an assignment, an import |
-| barrier | a part that stays where it is and that nothing passes: code that runs for its effect or a comment keeps, or the comments that head a section |
-| group | what a member is: built-in, as `property`, or of the user, from `groups` |
-| entry | one line of an order: a group, `*`, `private` or `mangled`; a written entry is one as the `group-order` of the config writes it, before it is resolved |
-| order | the entries of a module or of a class, top down, as the config sets them |
-| module order, class order | the order of the module; the order of the classes a `match` matches, or of `class.group-order` |
-| config file | a file the settings are read from: `ordnung.toml`, `.ordnung.toml` or `pyproject.toml` |
-| permutation | the indices of the parts of a body in the order decided |
-| plan | what is decided for a body: its permutation, the members that move, where each goes |
-| in order | no member has to move |
-| known in order | the cache saw the file in order, as it is now, with the same settings: it is not read again |
-| span | statements as written: the lines above them and their own; the simple statements of a line together |
-| code part | the spans of a part, which `join` writes back in their permutation |
-| receivers | the names a method reads the members of its class by: `self`, `cls`, the name of the class |
-| depends on | a part depends on another at import: it reads a name the other defines as the module runs; such pairs are the dependencies of a body |
-| reads | a part reads a name another defines, at import or later |
-| matches | `matches(member)`: whether a member is of a group, meets a condition, goes to an entry, or is of a class order |
-
-A function name tells its contract: what it costs, whether it raises, whether it touches the disk.
-
-| Name | Contract | Example |
-| --- | --- | --- |
-| `x_of`, a property | cheap and pure, raises nothing | `statement_of`, `preset_of`, `Member.visibility` |
-| `build_x` | a new object from the tables; raises `ConfigMistake` | `FileSettings.build`, `_build_order` |
-| `parse_x` | foreign text into a type of ours | `parse_target_version`, `parse_pragma` |
-| `read_x` | from the disk or from bytes | `read_config_file`, `SourceFile.read` |
-| `load_x` | from the disk, once, then kept | `_load_gitignore`, `_load_digests` |
-| `find_x` | searches the outside: files, the `PATH` | `find_formatter`, `Files.find` |
-| `resolve` | a name to what it names, as Python resolves it | `Scopes.resolve`, `_resolve_place` |
-| `check_x` | raises `ConfigMistake` for the first mistake | `_check_groups` |
-| `x_mistake` | the first mistake, or `None` | `FileSettings.mistake`, `_unused_group_mistake` |
-| `render_x` | text for the user | `render_violations` |
-| a participle | the same thing, changed | `_with_presets`, `_laid_over` |
-| `matches` | whether a member meets something; pure | `Condition.matches`, `BuiltinGroup.matches` |
-| `classify`, `rank` | a member to its groups, a member to its entry | `classify`, `Order.rank` |
-| `plan` | a body to what is decided for it; no input or output | `Planner.plan`, `_plan` |
-| `split`, `join` | a pair: split into parts, and put back together with nothing lost | `split`, `join` |
-| `reorder` | the same work on each layer: a source, a run, a command | `reorder`, `Run.reorder`, `CommandFiles.reorder` |
-| `write` | the pair of `read`: to bytes or to the disk | `SourceFile.write`, `CommandFiles.write` |
-
-A preposition in a name has one meaning, and stands only where the types do not tell how the name and its argument go
-together:
-
-| Preposition | Means | Example |
-| --- | --- | --- |
-| `x_of(y)` | made of `y` alone; cheap and pure | `statement_of`, `preset_of`, `reads_of` |
-| `x_for(y)` | chosen for `y` among those the object holds | `order_for`, `rule_for`, `for_file` |
-| `from_x` | a constructor that takes its object from `x`; in a function, where it counts from | `Reordered.from_plans`, `path_from_root` |
-| `x_in(y)` | found inside `y` | `violations_in`, `_names_in`, `_table_in` |
-| `with_x`, `without` | a copy with something laid in, or taken out | `_with_presets`, `SourceFile.without` |
-| `x_by_y`, `XByY` | an index keyed by `y` | `PartsByLine`, `builtin_groups_by_name` |
-| `as_x` | the same data in another form | `_as_json` |
-
-A name holds one preposition at most, and never is one: `has_ordnung_code`, not `names_code_of_ordnung`. What costs, a
-search of the disk, a sort or an error, takes a verb of the table above, never `x_of`.
+- `Config` and the other `*Config` types in `schema.py` describe TOML. Keep external key
+  names stable when changing Python names.
+- `resolve` in `resolver.py` combines the preset, project and file overrides.
+  `ResolvedConfig.to_toml()` exports the effective settings for one file.
+- `validation.py` checks definitions and references. `compiler.py` builds domain objects.
+  Report invalid settings with `ConfigValidationError` and a dotted key. The loader
+  adds the file path when it reports a `ConfigError`.
 
 ## How to add
 
@@ -113,14 +73,21 @@ search of the disk, a sort or an error, takes a verb of the table above, never `
 
 **A safety rule.** Add a rule to `domain/rules.py`: a callable that takes a body and yields the constraints it keeps,
 with a `Reason` that says why. List it in `safety_rules` of the same module, for the kinds of body it keeps. Add a
-case to `tests/cases` that would break without it, and a row to `docs/reference/safety.md`.
+case to `tests/cases` that would break without it, and a row to `docs/advanced/safety.md`.
 
-**A preset.** Add a member to `Preset` in `config/schema.py` and its tables to `preset_of` in `config/presets.py`.
-Write it out in `docs/presets.md`: a test checks the page against the code.
+**A preset.** Add a member to `Preset` in `config/schema.py` and its tables to `PRESETS` in `config/presets.py`.
+Add a selection example to `docs/reference/presets.md`.
 
-**A key of the config.** Add a field to the table it belongs to in `config/schema.py`, with its default; read it where
-it is used, through `FileSettings` in `config/builder.py`. Add it to `docs/reference/keys.md`, to the full config
-there, and to the guide page it belongs to.
+**A built-in class order.** Add its name to `BuiltinOrder` in `domain/member.py` and
+a `BuiltinClassOrder` to `BUILTIN_ORDERS` in `config/integrations.py`.
+Choose which presets enable it in `config/presets.py`.
+Add an annotated example to `docs/examples` and link it from the index. The tests compare the
+example labels with the groups selected by the engine.
+
+**A configuration key.** Define the field and default in `config/schema.py`.
+If overrides support it, specify how they combine in `config/resolver.py`.
+Test the effective value with `--show-settings` and the behavior with a real source file.
+Update the [configuration reference](docs/reference/configuration.md).
 
 **A case.** A directory in `tests/cases` with `input.py`, `expected.py` and, when the defaults are not meant, an
 `ordnung.toml`: `tests/test_reorder.py` runs each.

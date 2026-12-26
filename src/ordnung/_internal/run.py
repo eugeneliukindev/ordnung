@@ -1,190 +1,170 @@
-"""A run of ordnung over files: each read by its own config, reordered in parallel, and put through its formatter."""
+"""Apply per-file settings, cache clean results and run optional formatters."""
 
 from __future__ import annotations
 
-from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass
-from pathlib import Path
+from itertools import batched
 from typing import TYPE_CHECKING, Protocol
 
-from ordnung._internal.adapters.cache import FileState
-from ordnung._internal.adapters.formatters import FormatterError, find_formatter
+from ordnung._internal.adapters.cache import FileState, NoCache
+from ordnung._internal.adapters.formatters import FormatterError, FormatterName, find_formatter
+from ordnung._internal.config.loader import ConfigLoader
 from ordnung._internal.reorder import ReorderResult, reorder
 from ordnung._internal.source.file import SourceError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator
+    from concurrent.futures import Future
+    from pathlib import Path
 
-    from ordnung._internal.adapters.formatters import Formatter, FormatterName
-    from ordnung._internal.config.builder import FileSettings
-    from ordnung._internal.config.loader import ConfigFiles
+    from ordnung._internal.adapters.discovery import FileSelection
+    from ordnung._internal.adapters.formatters import Formatter
+    from ordnung._internal.config.resolver import ResolvedConfig
+
+_BATCH_SIZE = 64
 
 
-class InOrderCache(Protocol):
-    """The files a run found in order before: such a file, as it was then, is not read again."""
+class CleanFileCache(Protocol):
+    """Only files with no changes or diagnostics can bypass analysis."""
 
-    def knows_in_order(self, state: FileState, /) -> bool:
-        """Whether the file was in order when it was as it is now."""
+    def is_clean(self, state: FileState, /) -> bool:
+        """Check the content and settings digest."""
         ...
 
-    def remember_in_order(self, state: FileState, /) -> None:
-        """Note the file as in order as it is now; `save` keeps it for the next run."""
+    def remember_clean(self, state: FileState, /) -> None:
+        """Record a successful check for the current run."""
         ...
 
     def save(self) -> None:
-        """Keep what was remembered for the next run."""
+        """Persist the collected digests."""
         ...
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class Selection:
-    """The files a run reads: those under some paths, but what the patterns of the configs and the run leave out."""
-
-    # `.` when there is none
-    paths: tuple[Path, ...]
-    exclude: tuple[str, ...]
-    extend_exclude: tuple[str, ...]
-    force_exclude: bool
 
 
 @dataclass(frozen=True, slots=True)
 class FileResult:
-    """A file reordered: its source as read, what reordering made of it, and the code to write."""
+    """The original bytes, analysis outcome and final bytes available for writing."""
 
     path: Path
-    source: bytes
+    original: bytes
     reordered: ReorderResult
-    # the reordered source, through the formatter when one is set and the order changed
-    output: bytes
+    formatted: bytes
 
     @property
     def changed(self) -> bool:
-        """Whether reordering changed the file."""
-        return self.output != self.source
+        """Whether writing would change the original file."""
+        return self.formatted != self.original
 
     @property
-    def in_order(self) -> bool:
-        """Whether the file was in order as it was read: nothing moved, nothing changed."""
-        return not self.changed and not self.reordered.moves
+    def clean(self) -> bool:
+        """Whether a later run can skip analysis without losing diagnostics."""
+        return not self.changed and not self.reordered.has_issues
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FileError:
-    """A file ordnung could not reorder, and why; the other files of the run go on."""
+    """A recoverable error with optional one-based source coordinates."""
 
     path: Path
     reason: str
-    # from 1, where the source fails to parse
     line: int | None = None
-    # from 1
     column: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Run:
-    """A run of ordnung: the files it reads, and each of them reordered by the settings of its config."""
+    """Process files in discovery order. The caller decides when to write the changes."""
 
-    config_files: ConfigFiles
-    # the formatter of every file, in place of that of its config
+    loader: ConfigLoader
     formatter: FormatterName | None
-    cache: InOrderCache
+    cache: CleanFileCache
 
-    def find_files(self, selection: Selection) -> list[Path]:
-        """The files under the paths, each path leaving out what its config excludes."""
-        found: list[Path] = []
-        for path in selection.paths or (Path(),):
-            config_file = self.config_files.find(path)
-            finder = config_file.file_finder(exclude=selection.exclude, extend_exclude=selection.extend_exclude)
-            found += finder.find((path,), force_exclude=selection.force_exclude)
+    def reorder_files(self, selection: FileSelection) -> Iterator[FileResult | FileError]:
+        """Validate all configurations and formatter availability before reading source files."""
+        inputs = [self._input(path) for path in self.loader.find_files(selection)]
+        formatters = {name: find_formatter(name) for name in dict.fromkeys(target.formatter for target in inputs)}
 
-        return found
+        # Keep the process pool across batches. A single cache miss needs no worker process.
+        with ExitStack() as stack:
+            pool = None
+            for batch in batched(inputs, _BATCH_SIZE):
+                jobs = [self._job(target, target.path.read_bytes()) for target in batch]
+                if pool is None and sum(not job.cached for job in jobs) > 1:
+                    pool = stack.enter_context(ProcessPoolExecutor())
 
-    def excludes(self, path: Path) -> bool:
-        """Whether the config of a file leaves it out, even named outright.
+                futures = [
+                    pool.submit(reorder, job.original, job.target.config.settings) if pool and not job.cached else None
+                    for job in jobs
+                ]
+                for job, future in zip(jobs, futures, strict=True):
+                    yield self._outcome(job, future, formatters[job.target.formatter])
 
-        Raises `ConfigError` for a config ordnung cannot take.
-        """
-        finder = self.config_files.find(path).file_finder(exclude=(), extend_exclude=())
-        return not any(finder.find((path,), force_exclude=True))
-
-    def reorder(self, sources: Sequence[tuple[Path, bytes]]) -> list[FileResult | FileError]:
-        """Each file reordered, or why it could not be, in the order of `sources`.
-
-        The formatters are found before any file is reordered: one that is missing raises `FormatterNotFoundError`, and
-        no file is reordered. A file the cache knows in order is not read. The others run in parallel, in processes,
-        as reading Python holds the GIL; one file runs in place, with no process to start, as an editor asks.
-        """
-        jobs = [self._job(path, source) for path, source in sources]
-        formatters = {job.formatter: find_formatter(job.formatter) for job in jobs}
-
-        with _pool_for(sum(not job.known_in_order for job in jobs)) as executor:
-            futures = [
-                None if job.known_in_order else executor.submit(reorder, job.source, job.settings.build())
-                for job in jobs
-            ]
-            outcomes = [
-                _in_order(job) if future is None else _outcome(job, future, formatters[job.formatter])
-                for job, future in zip(jobs, futures, strict=True)
-            ]
-
-        self._remember_in_order(jobs, outcomes)
-        return outcomes
-
-    def _job(self, path: Path, source: bytes) -> _Job:
-        config_file = self.config_files.find(path)
-        settings = config_file.for_file(path)
-        state = FileState.from_source(config_file.root, path, settings=settings.encoded, source=source)
-        return _Job(
-            state=state,
-            source=source,
-            settings=settings,
-            formatter=self.formatter or settings.table.formatter,
-            known_in_order=self.cache.knows_in_order(state),
-        )
-
-    def _remember_in_order(self, jobs: Sequence[_Job], outcomes: Sequence[FileResult | FileError]) -> None:
-        for job, outcome in zip(jobs, outcomes, strict=True):
-            if isinstance(outcome, FileResult) and outcome.in_order:
-                self.cache.remember_in_order(job.state)
         self.cache.save()
 
+    def reorder_source(self, path: Path, source: bytes) -> FileResult | FileError:
+        """Process stdin or editor text without reading or writing a source file."""
+        target = self._input(path)
+        job = self._job(target, source)
+        outcome = self._outcome(job, None, find_formatter(target.formatter))
+        self.cache.save()
+        return outcome
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _Job:
-    """A file to reorder: as it is, the settings it is read by, its formatter, and whether the cache knows it in order."""
+    def _input(self, path: Path) -> _FileInput:
+        config_file = self.loader.find(path)
+        config = config_file.resolve_for(path)
+        return _FileInput(path, config_file.root, config, self.formatter or config.formatter)
 
-    state: FileState
-    source: bytes
-    settings: FileSettings
+    def _job(self, target: _FileInput, original: bytes) -> _Job:
+        state = FileState.from_source(target.root, target.path, settings=target.config.encoded, source=original)
+        return _Job(target, original, state, self.cache.is_clean(state))
+
+    def _outcome(
+        self, job: _Job, future: Future[ReorderResult] | None, formatter: Formatter | None
+    ) -> FileResult | FileError:
+        path = job.target.path
+        if job.cached:
+            return FileResult(path, job.original, ReorderResult(job.original, ()), job.original)
+
+        try:  # noqa: WPS229 - convert only source and formatter failures to file diagnostics
+            analysis = future.result() if future else reorder(job.original, job.target.config.settings)
+            output = analysis.output
+            if output != job.original and formatter is not None:
+                output = formatter.format(output, path)
+        except SourceError as error:
+            return FileError(path=path, reason=error.reason, line=error.line, column=error.column + 1)
+        except FormatterError as error:
+            return FileError(path=path, reason=str(error))
+
+        outcome = FileResult(path, job.original, analysis, output)
+        if outcome.clean:
+            self.cache.remember_clean(job.state)
+
+        return outcome
+
+
+def analyze_document(path: Path, source: bytes) -> FileResult | None:
+    """Check editor text without disk writes, cached results or an external formatter."""
+    loader = ConfigLoader()
+    if loader.excludes(path):
+        return None
+
+    run = Run(loader=loader, formatter=FormatterName.NONE, cache=NoCache())
+    outcome = run.reorder_source(path, source)
+    return outcome if isinstance(outcome, FileResult) else None
+
+
+@dataclass(frozen=True, slots=True)
+class _FileInput:
+    path: Path
+    root: Path
+    config: ResolvedConfig
     formatter: FormatterName
-    known_in_order: bool
 
 
-def _pool_for(files: int) -> Executor:
-    """Processes for several files, as reading Python holds the GIL; a thread for one, with no process to start."""
-    return ProcessPoolExecutor() if files > 1 else ThreadPoolExecutor()
-
-
-def _in_order(job: _Job) -> FileResult:
-    """A file the cache knows in order, as reordering would find it: unchanged, with nothing moved."""
-    return FileResult(job.state.path, job.source, ReorderResult(job.source, ()), job.source)
-
-
-def _outcome(
-    job: _Job,
-    future: Future[ReorderResult],
-    formatter: Formatter | None,
-) -> FileResult | FileError:
-    """A file reordered, formatted when the order changed and a formatter is set; or why it could not be."""
-    path, source = job.state.path, job.source
-    try:
-        reordered = future.result()
-    except SourceError as error:
-        return FileError(path=path, reason=error.reason, line=error.line, column=error.column + 1)
-
-    if reordered.source == source or formatter is None:
-        return FileResult(path, source, reordered, reordered.source)
-    try:
-        return FileResult(path, source, reordered, formatter.format(reordered.source, path))
-    except FormatterError as error:
-        return FileError(path=path, reason=str(error))
+@dataclass(frozen=True, slots=True)
+class _Job:
+    target: _FileInput
+    original: bytes
+    state: FileState
+    cached: bool

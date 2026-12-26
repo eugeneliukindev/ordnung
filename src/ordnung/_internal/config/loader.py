@@ -1,22 +1,24 @@
-"""The files of the config: found up the directories of a file, read as TOML, and checked where they come in."""
+"""Discover configuration files and translate TOML errors into file-specific diagnostics."""
 
 from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import msgspec
 
-from ordnung._internal.adapters.discovery import FileFinder, path_from_root
-from ordnung._internal.config.builder import FileSettings
-from ordnung._internal.config.schema import GroupTable, SettingsTable
+from ordnung._internal.adapters.discovery import FileFilter, path_from_root
+from ordnung._internal.config.resolver import ConfigResolver, ResolvedConfig
+from ordnung._internal.config.schema import ClassOrderConfig, Config, GroupConfig
+from ordnung._internal.config.validation import ConfigValidationError
 from ordnung._internal.source.file import TargetVersion
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from ordnung._internal.adapters.discovery import FileSelection
 
 # a document of TOML, as tomllib reads it: what is in it is checked where it is read
 type Document = Mapping[str, object]
@@ -28,10 +30,10 @@ _ERROR_PLACE = re.compile(r"^(?P<reason>.*) - at `\$\.?(?P<key>[^`]*)`$", re.DOT
 
 
 class ConfigError(Exception):
-    """A config ordnung cannot take: the file, the key and why."""
+    """A user-facing configuration error with its path and dotted key."""
 
     def __init__(self, *, path: Path, key: str, reason: str) -> None:
-        """Take the file of the config, the key in it, dotted from the top of the file, and the reason."""
+        """Include the file path and optional dotted key in the error message."""
         super().__init__(f"{path}: {key}: {reason}" if key else f"{path}: {reason}")
 
         self.path = path
@@ -39,57 +41,76 @@ class ConfigError(Exception):
         self.reason = reason
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
 class ConfigFile:
-    """A config file: its settings, and where they come from."""
+    """Resolve project-relative paths and identify the source of configuration errors."""
 
-    settings: FileSettings
-    # the directory the patterns of `exclude` and of the overrides start from
-    root: Path
-    # the file read; `None` for the defaults
-    source: Path | None
+    __slots__ = ("_config", "_resolver", "root", "source")
 
-    @property
-    def table(self) -> SettingsTable:
-        """The settings of the config, its preset laid in."""
-        return self.settings.table
+    def __init__(self, config: Config, *, root: Path, source: Path | None) -> None:
+        """Attach file context to validation failures."""
+        self.root = root
+        self.source = source
+        self._config = config
+        try:
+            self._resolver = ConfigResolver(config)
+        except ConfigValidationError as error:
+            raise self._error(error) from error
 
-    def for_file(self, path: Path) -> FileSettings:
-        """The settings of a file: those of the config, with each override whose patterns match the file over them."""
-        return self.settings.for_file(path_from_root(path, self.root))
+    def resolve_for(self, path: Path) -> ResolvedConfig:
+        """Return the same effective settings for execution and display."""
+        try:
+            return self._resolver.resolve_for(path_from_root(path, self.root))
+        except ConfigValidationError as error:
+            raise self._error(error, target=path) from error
 
-    def file_finder(self, *, exclude: tuple[str, ...], extend_exclude: tuple[str, ...]) -> FileFinder:
-        """The finder of the files under the config, with the patterns of a run over its own.
+    def file_filter(self, *, exclude: tuple[str, ...], extend_exclude: tuple[str, ...]) -> FileFilter:
+        """Combine configured exclusions with command-line options.
 
         `exclude`, when given, stands in place of the patterns of the config; `extend_exclude` adds to them.
         """
-        patterns = (*(exclude or self.table.exclude), *self.table.extend_exclude, *extend_exclude)
-        return FileFinder(patterns, root=self.root, gitignore=self.table.respect_gitignore)
+        patterns = (*(exclude or self._config.exclude), *self._config.extend_exclude, *extend_exclude)
+        return FileFilter(patterns, root=self.root, gitignore=self._config.respect_gitignore)
+
+    def _error(self, error: ConfigValidationError, *, target: Path | None = None) -> ConfigError:
+        path = self.source or self.root
+        prefix = "tool.ordnung." if path.name == _PYPROJECT else ""
+        reason = error.reason if target is None else f"{error.reason} (for {target})"
+        return ConfigError(path=path, key=f"{prefix}{error.key}", reason=reason)
 
 
-class ConfigFiles:
-    """Each file's config file: the nearest one up the directories, or the one given for all."""
+class ConfigLoader:
+    """Cache the nearest configuration per directory or use one explicitly selected file."""
 
     __slots__ = ("_found", "_given")
 
-    def __init__(self, given: Path | None) -> None:
-        """Take the file of the config given outright, if any: it applies to every file, and none is searched.
-
-        Raises `ConfigError` when the file given is no config ordnung can take.
-        """
+    def __init__(self, given: Path | None = None) -> None:
+        """Use an explicit configuration for all paths, or discover settings per directory."""
         self._given = None if given is None else read_config_file(given)
 
         self._found: dict[Path, ConfigFile] = {}
 
     def find(self, path: Path) -> ConfigFile:
-        """The file of the config of a file or a directory; the defaults when no directory above it has one.
-
-        Raises `ConfigError` when the nearest file is one ordnung cannot take.
-        """
+        """Find the nearest configuration or fall back to defaults."""
         if self._given is not None:
             return self._given
 
         return self._read_config_in((path if path.is_dir() else path.parent).absolute())
+
+    def excludes(self, path: Path) -> bool:
+        """Apply the same exclusions to an editor document as to a discovered file."""
+        return self.find(path).file_filter(exclude=(), extend_exclude=()).excludes(path)
+
+    def find_files(self, selection: FileSelection) -> list[Path]:
+        """Apply the nearest configuration at each level of the directory walk."""
+        filters: dict[ConfigFile, FileFilter] = {}
+
+        def filter_for(directory: Path) -> FileFilter:  # noqa: WPS430 - the cache belongs to one walk
+            config = self.find(directory)
+            if config not in filters:
+                filters[config] = config.file_filter(exclude=selection.exclude, extend_exclude=selection.extend_exclude)
+            return filters[config]
+
+        return selection.find(filter_for)
 
     def _read_config_in(self, directory: Path) -> ConfigFile:
         if directory not in self._found:
@@ -97,28 +118,22 @@ class ConfigFiles:
         return self._found[directory]
 
     def _inherited(self, directory: Path) -> ConfigFile:
-        """The file of the config of a directory with none: that of the directory above, else the defaults.
-
-        The defaults take the target version of a `pyproject.toml` on the way, which has no config of ordnung.
-        """
+        """Inherit parent settings and infer the target Python version when using defaults."""
         if directory.parent == directory:
-            return ConfigFile(settings=FileSettings(SettingsTable()), root=Path.cwd(), source=None)
+            return ConfigFile(Config(), root=Path.cwd(), source=None)
 
         above = self._read_config_in(directory.parent)
         requires = _read_requires_python(directory / _PYPROJECT) if above.source is None else None
-        return above if requires is None else _with_target(above, requires)
+        return above if requires is None else _with_target_version(above, requires)
 
 
 def read_config_file(path: Path) -> ConfigFile:
-    """A file of the config given outright: a `pyproject.toml` with `[tool.ordnung]`, or a file of ordnung alone.
-
-    Raises `ConfigError` when the file is no config ordnung can take.
-    """
+    """Read an explicit configuration and reject a pyproject without `[tool.ordnung]`."""
     settings = _read(path)
     if settings is None:
         raise ConfigError(path=path, key="tool.ordnung", reason="the file has no table [tool.ordnung]")
 
-    return ConfigFile(settings=settings, root=path.absolute().parent, source=path)
+    return ConfigFile(settings, root=path.absolute().parent, source=path)
 
 
 def _read_document(path: Path) -> Document:
@@ -176,44 +191,40 @@ def _read_in(directory: Path) -> ConfigFile | None:
         path = directory / name
         settings = _read(path) if path.is_file() else None
         if settings is not None:
-            return ConfigFile(settings=settings, root=directory, source=path)
+            return ConfigFile(settings, root=directory, source=path)
 
     return None
 
 
-def _read(path: Path) -> FileSettings | None:
-    """The settings of a file of the config; `None` for a `pyproject.toml` with no `[tool.ordnung]`."""
+def _read(path: Path) -> Config | None:
+    """Return project settings or `None` for an unrelated pyproject."""
     document = _read_document(path)
     written: object = _table_in(document, "tool").get("ordnung") if path.name == _PYPROJECT else document
     if written is None:
         return None
 
+    written = _canonical_preset(written)
+
     prefix = "tool.ordnung." if path.name == _PYPROJECT else ""
     try:
-        written_table = msgspec.convert(written, SettingsTable)
+        written_table = msgspec.convert(written, Config)
     except msgspec.ValidationError as error:
         raise _config_error(path, prefix, written, error) from error
 
-    settings = FileSettings(written_table)
-    mistake = settings.mistake()
-    if mistake is not None:
-        raise ConfigError(path=path, key=f"{prefix}{mistake.key}", reason=mistake.reason)
-
     # msgspec took it: a table
     if "target-version" in cast("Document", written):
-        return settings
+        return written_table
     requires = (
         _requires_in(document, path) if path.name == _PYPROJECT else _read_requires_python(path.parent / _PYPROJECT)
     )
     if requires is None:
-        return settings
-    return FileSettings(msgspec.structs.replace(written_table, target_version=_parse_target_version(requires)))
+        return written_table
+    return msgspec.structs.replace(written_table, target_version=_parse_target_version(requires))
 
 
-def _with_target(config_file: ConfigFile, requires: str) -> ConfigFile:
+def _with_target_version(config_file: ConfigFile, requires: str) -> ConfigFile:
     """The defaults with the target version of a `pyproject.toml` that has no config of ordnung."""
-    table = msgspec.structs.replace(config_file.table, target_version=_parse_target_version(requires))
-    return replace(config_file, settings=FileSettings(table))
+    return ConfigFile(Config(target_version=_parse_target_version(requires)), root=config_file.root, source=None)
 
 
 def _config_error(path: Path, prefix: str, written: object, error: msgspec.ValidationError) -> ConfigError:
@@ -221,19 +232,41 @@ def _config_error(path: Path, prefix: str, written: object, error: msgspec.Valid
     found = _ERROR_PLACE.match(str(error))
     reason, key = (found["reason"], found["key"]) if found else (str(error), "")
 
-    for scope in ("module", "class"):
-        if key.startswith(f"{scope}.groups[...]"):
-            rest = key.removeprefix(f"{scope}.groups[...]")
-            groups = _table_in(_table_in(cast("Document", written), scope), "groups")
-            key = f"{scope}.groups.{_first_invalid_name(groups, GroupTable)}{rest}"
+    hints = {
+        "group-order": "replace `group-order` with `order`",
+        "extend-builtin": 'use `builtin = ["...", "pytest"]` to extend the preset',
+        "overrides": "define class.orders.<name> and select it with class.rules",
+    }
+    for old, hint in hints.items():
+        if reason == f"Object contains unknown field `{old}`":
+            reason = f"{reason}, {hint}"
 
+    key = _named_key(key, cast("Document", written))
     return ConfigError(path=path, key=(prefix + key).rstrip("."), reason=reason)
 
 
+def _named_key(key: str, written: Document) -> str:
+    """Replace msgspec dictionary placeholders with order and group names."""
+    if key.startswith("class.orders[...]"):
+        orders = _table_in(_table_in(written, "class"), "orders")
+        name = _first_invalid_name(orders, ClassOrderConfig)
+        key = key.replace("orders[...]", f"orders.{name}", 1)
+        if ".groups[...]" in key:
+            local = _table_in(_table_in(orders, name), "groups")
+            key = key.replace("groups[...]", f"groups.{_first_invalid_name(local, GroupConfig)}", 1)
+
+    for scope in ("module", "class"):
+        if key.startswith(f"{scope}.groups[...]"):
+            rest = key.removeprefix(f"{scope}.groups[...]")
+            groups = _table_in(_table_in(written, scope), "groups")
+            key = f"{scope}.groups.{_first_invalid_name(groups, GroupConfig)}{rest}"
+
+    return key
+
+
 def _first_invalid_name(written: Document, struct: type[msgspec.Struct]) -> str:
-    """The name of the first of the tables written, of names the user chose, that its struct does not take."""
-    tables: dict[str, object] = {name: entry for name, entry in written.items() if isinstance(entry, dict)}
-    return next(name for name, entry in tables.items() if not _is_valid(entry, struct))
+    """Find the first user-defined table that fails schema validation."""
+    return next(name for name, entry in written.items() if not _is_valid(entry, struct))
 
 
 def _is_valid(written: object, struct: type[msgspec.Struct]) -> bool:
@@ -242,3 +275,12 @@ def _is_valid(written: object, struct: type[msgspec.Struct]) -> bool:
     except msgspec.ValidationError:
         return False
     return True
+
+
+def _canonical_preset(written: object) -> object:
+    if isinstance(written, dict):
+        document = cast("Mapping[str, object]", written)
+        if document.get("preset") == "pep8":
+            return {**document, "preset": "minimal"}
+        return document
+    return written

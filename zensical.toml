@@ -7,31 +7,47 @@ repo_name = "eugeneliukindev/ordnung"
 edit_uri = "edit/main/docs/"
 extra_css = ["stylesheets/ordnung.css"]
 nav = [
-    # Each section is a tab: start, learn the model, take a whole order, look a key up. The guides run in the order a
-    # user meets them, from one order to some classes and some files.
     { "Home" = "index.md" },
-    { "Getting started" = [
-        { "Installation" = "installation.md" },
-        { "First run" = "getting-started.md" },
+    { "Tutorial" = [
+        { "First steps" = "tutorial/first-steps.md" },
+        { "Configuration" = "tutorial/configuration.md" },
+        { "Group order" = "tutorial/order.md" },
+        { "Custom groups" = "tutorial/custom-groups.md" },
+        { "Sorting" = "tutorial/sorting.md" },
     ] },
-    { "User guide" = [
-        { "How it works" = "guide/how-it-works.md" },
-        { "The config" = "guide/configuration.md" },
-        { "The order of groups" = "guide/group-order.md" },
-        { "Private members" = "guide/private.md" },
-        { "Groups of your own" = "guide/groups.md" },
-        { "Nested orders" = "guide/nested-orders.md" },
-        { "Some classes" = "guide/some-classes.md" },
-        { "Some files" = "guide/some-files.md" },
-        { "Keep in place" = "guide/keep-in-place.md" },
-        { "With other tools" = "guide/tools.md" },
+    { "Advanced" = [
+        { "Named class orders" = "advanced/orders.md" },
+        { "File overrides" = "advanced/files.md" },
+        { "Nested orders" = "advanced/nested-orders.md" },
+        { "Safety and exceptions" = "advanced/safety.md" },
+        { "Upgrade from 0.5" = "advanced/migration.md" },
     ] },
-    { "Presets" = "presets.md" },
+    { "Examples" = [
+        { "Overview" = "examples/index.md" },
+        { "Module" = "examples/module.md" },
+        { "Class" = "examples/class.md" },
+        { "Enum" = "examples/enum.md" },
+        { "unittest" = "examples/unittest.md" },
+        { "Pydantic" = "examples/pydantic.md" },
+        { "Django" = "examples/django.md" },
+        { "Django REST framework" = "examples/drf.md" },
+        { "attrs" = "examples/attrs.md" },
+        { "Dataclasses" = "examples/dataclass.md" },
+        { "msgspec" = "examples/msgspec.md" },
+        { "SQLModel" = "examples/sqlmodel.md" },
+        { "SQLAlchemy" = "examples/sqlalchemy.md" },
+        { "pytest" = "examples/pytest.md" },
+    ] },
+    { "Integrations" = [
+        { "Ruff and Black" = "integrations/formatters.md" },
+        { "pre-commit and prek" = "integrations/pre-commit.md" },
+        { "Editors" = "integrations/editors.md" },
+    ] },
     { "Reference" = [
-        { "Keys" = "reference/keys.md" },
+        { "Configuration" = "reference/configuration.md" },
+        { "Presets" = "reference/presets.md" },
         { "Built-in groups" = "reference/groups.md" },
-        { "Commands" = "reference/commands.md" },
-        { "What ordnung never moves" = "reference/safety.md" },
+        { "CLI" = "reference/cli.md" },
     ] },
 ]
 
@@ -130,6 +146,9 @@ full_output = "llms-full.txt"
 markdown_description = "ordnung puts the members of Python modules and classes in the order you configure, as a linter and as a formatter, and keeps what the code needs at import in place."
 
 [project.plugins.llmstxt.sections]
-"Getting started" = ["index.md", "installation.md", "getting-started.md"]
-"User guide" = ["guide/*.md", "presets.md"]
+"Home" = ["index.md"]
+"Tutorial" = ["tutorial/*.md"]
+"Advanced" = ["advanced/*.md"]
+"Examples" = ["examples/*.md"]
+"Integrations" = ["integrations/*.md"]
 "Reference" = ["reference/*.md"]

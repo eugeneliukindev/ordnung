@@ -6,6 +6,38 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 
 
+class PlainAssignments(StrEnum):
+    """How to classify unannotated assignments in a class body."""
+
+    CLASS_VARIABLE = "class-variable"
+    FIELD = "field"
+
+
+class BuiltinOrder(StrEnum):
+    """Names of the built-in class orders available to rules and automatic selection."""
+
+    ATTRS = "attrs"
+    DATACLASS = "dataclass"
+    DJANGO = "django"
+    DRF = "drf"
+    MSGSPEC = "msgspec"
+    SQLMODEL = "sqlmodel"
+    PYTEST = "pytest"
+    ENUM = "enum"
+    PYDANTIC = "pydantic"
+    SQLALCHEMY = "sqlalchemy"
+    UNITTEST = "unittest"
+
+
+class AttributeKind(StrEnum):
+    """What the declaration represents in the enclosing class."""
+
+    ATTRIBUTE = "attribute"
+    CLASS_VARIABLE = "class-variable"
+    FIELD = "field"
+    ENUM_MEMBER = "enum-member"
+
+
 class Statement(Enum):
     """The kind of statement a member is written as."""
 
@@ -35,6 +67,15 @@ class Visibility(StrEnum):
     SUNDER = "sunder"
 
 
+@dataclass(frozen=True, slots=True)
+class Annotation:
+    """Keep the original outer name for filters and the qualified type under Annotated."""
+
+    name: str = ""
+    qualified_type: str = ""
+    postponed_string: bool = False
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Member:
     """A member of a body, as the rules of order see it: what the conditions of the groups read, and nothing else.
@@ -52,7 +93,7 @@ class Member:
     metaclass: str = ""
 
     # of `x: Final[int]`, `typing.Final`
-    annotation: str = ""
+    annotation: Annotation = Annotation()
     # what is called, subscripted or named on the right of an assignment
     value: str = ""
 
@@ -61,8 +102,11 @@ class Member:
     calls: bool = False
     # the value passes `__name__` to a call, which may import the module itself
     passes_module_name: bool = False
-    # of the body: an Enum, or an order of some classes that says so
-    assignments_are_fields: bool = False
+    attribute: AttributeKind = AttributeKind.ATTRIBUTE
+    has_default: bool = False
+    # Known local ancestors, separate from direct bases used by user filters.
+    ancestors: frozenset[str] = frozenset()
+    auto_attribs: bool | None = None
 
     @property
     def visibility(self) -> Visibility:

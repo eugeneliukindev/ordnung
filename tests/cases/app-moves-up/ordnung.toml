@@ -1,2 +1,2 @@
 [module]
-group-order = ["import", "app", "function", "endpoint", "*"]
+order = ["import", "app", "function", "endpoint", "*"]

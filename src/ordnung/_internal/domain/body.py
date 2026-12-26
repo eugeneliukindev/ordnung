@@ -11,14 +11,14 @@ if TYPE_CHECKING:
 
 
 class BodyKind(StrEnum):
-    """What a body is the body of: a module or a class."""
+    """The scope whose members are being ordered."""
 
     MODULE = "module"
     CLASS = "class"
 
 
 class Barrier(Enum):
-    """A part that is no member and stays where it is, by what a report calls it; never equal to a name of a group."""
+    """A fixed boundary that members cannot cross."""
 
     # code that stays: it runs for its effect, or a comment keeps it
     CODE = "barrier"
@@ -30,7 +30,7 @@ class Barrier(Enum):
 class Part:
     """A part of a body: a member, which may move, or a barrier, which stays where it is and lets nothing pass."""
 
-    holds: Member | Barrier
+    content: Member | Barrier
     # of the first statement; of the statement below it for a section
     line: int
     column: int
@@ -38,7 +38,7 @@ class Part:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Owner:
-    """The class a body is of."""
+    """The class that owns a body."""
 
     # dotted from the module, as `Outer.Inner`
     name: str

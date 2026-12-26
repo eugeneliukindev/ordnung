@@ -1,1 +1,1 @@
-class.builtin = ["django", "pytest", "enum"]
+class.builtin = ["...", "pytest"]

@@ -1,7 +1,5 @@
 ---
-social:
-  cards_layout_options:
-    title: Members in the order you choose, code that still runs
+title: ordnung
 ---
 
 <div class="ordnung-hero" markdown>
@@ -10,92 +8,39 @@ social:
 
 # ordnung
 
-<p class="ordnung-hero__tagline">Puts the members of Python modules and classes in the order you choose.</p>
+<p class="ordnung-hero__tagline">Put Python module and class members in a predictable order.</p>
 
-[![Tests](https://github.com/eugeneliukindev/ordnung/actions/workflows/test.yml/badge.svg)](https://github.com/eugeneliukindev/ordnung/actions/workflows/test.yml)
-[![Docs](https://github.com/eugeneliukindev/ordnung/actions/workflows/docs.yml/badge.svg)](https://github.com/eugeneliukindev/ordnung/actions/workflows/docs.yml)
-[![PyPI version](https://img.shields.io/pypi/v/ordnung?logo=pypi&logoColor=white&color=2b5b84)](https://pypi.org/project/ordnung/)
-[![PyPI downloads](https://img.shields.io/pypi/dm/ordnung?color=2b5b84)](https://pypistats.org/packages/ordnung)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-2b5b84?logo=python&logoColor=white)](https://www.python.org)
-[![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org)
-[![Checked with basedpyright](https://img.shields.io/endpoint?url=https://docs.basedpyright.com/latest/badge.json)](https://docs.basedpyright.com)
-[![Lint: ruff](https://img.shields.io/badge/lint-ruff-2b5b84?logo=ruff&logoColor=white)](https://docs.astral.sh/ruff)
-[![License: MIT](https://img.shields.io/badge/license-MIT-f7b500)](https://opensource.org/license/mit)
-
-```sh
-pip install ordnung
-```
-
-[Get started](getting-started.md){ .md-button .md-button--primary }
-[How it works](guide/how-it-works.md){ .md-button }
+[Try it on one file](tutorial/first-steps.md){ .md-button .md-button--primary }
+[Explore the examples](examples/index.md){ .md-button }
 
 </div>
 
-![A class out of order: its fields, its classmethod and its property move one by one above its methods, each marked with its group](images/reorder.gif)
+The default order puts class attributes above methods. Preview the change with
+`ordnung check --diff orders.py`.
 
-!!! abstract "TL;DR"
+```diff
+ class Order:
++    price: int
++    quantity: int
++
+     def total(self):
+         return self.price * self.quantity
+-
+-    price: int
+-    quantity: int
+```
 
-    - A linter that reports members out of order, and a formatter that puts them in order: `ordnung check`,
-      `ordnung format`.
-    - Works with no config: install it and run `ordnung check`.
-    - The order is yours: groups, their order, where private members go, orders for some classes and some files.
-    - It never breaks the code: what a member depends on as the module is imported stays above it.
-    - Three presets to start from; `ordnung` is the default and our recommendation.
+Run `ordnung groups orders.py` to see how each member was classified.
+Use `ordnung format orders.py` to apply the change.
 
-=== "Before"
+## Choose a starting point
 
-    ```python
-    def load(path):
-        return Settings.parse(path)
+- **New project** - [Use the default preset](reference/presets.md) without a configuration file.
+- **Existing convention** - [Change a few groups](tutorial/order.md) and keep the rest of the preset.
+- **Class declarations** - [Compare ordinary attributes, model fields and class variables](tutorial/order.md#attributes-and-fields).
+- **Framework models** - [Choose an integration](examples/index.md#built-in-class-orders) or
+  [match your own base class](advanced/orders.md).
+- **Existing installation** - [Migrate from 0.5](advanced/migration.md) before upgrading.
 
-
-    class Settings:
-        def describe(self):
-            return f"{self.name}"
-
-        @classmethod
-        def parse(cls, path):
-            return cls(path, TIMEOUT)
-
-        def __init__(self, name, timeout):
-            self.name = name
-            self.timeout = timeout
-
-
-    TIMEOUT = 30
-    ```
-
-=== "After `ordnung format`"
-
-    ```python
-    TIMEOUT = 30
-
-
-    class Settings:
-        def __init__(self, name, timeout):
-            self.name = name
-            self.timeout = timeout
-
-        @classmethod
-        def parse(cls, path):
-            return cls(path, TIMEOUT)
-
-        def describe(self):
-            return f"{self.name}"
-
-
-    def load(path):
-        return Settings.parse(path)
-    ```
-
-ordnung moves whole members and changes nothing inside them.
-
-## Where next
-
-| | |
-| --- | --- |
-| [Installation](installation.md) | pip, uv, with a formatter |
-| [Getting started](getting-started.md) | the commands, pre-commit |
-| [How it works](guide/how-it-works.md) | members, groups, the order |
-| [Presets](presets.md) | whole orders ready to take |
-| [Reference](reference/keys.md) | every key, every group, every command |
+ordnung reads Python source without importing your project. It preserves field order and
+import-time dependencies it can identify. Review the [safety limits](advanced/safety.md) before a project-wide change.

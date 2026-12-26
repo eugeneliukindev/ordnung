@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from ordnung._internal.config.builder import FileSettings
+from ordnung._internal.config.compiler import compile_settings
 from ordnung._internal.config.loader import read_config_file
-from ordnung._internal.config.schema import SettingsTable
+from ordnung._internal.config.resolver import resolve
+from ordnung._internal.config.schema import Config
 from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.planner import GroupedMember, Move
 from ordnung._internal.reorder import reorder
@@ -27,7 +28,7 @@ def test_case_comes_out_as_expected(case: Path) -> None:
 
     result = reorder(source, _settings(case))
 
-    assert result.source == (case / "expected.py").read_bytes()
+    assert result.output == (case / "expected.py").read_bytes()
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -36,7 +37,7 @@ def test_second_run_changes_nothing(case: Path) -> None:
 
     result = reorder(source, _settings(case))
 
-    assert (result.source, result.moves) == (source, ())
+    assert (result.output, result.moves) == (source, ())
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -45,13 +46,34 @@ def test_moves_tell_whether_case_changes(case: Path) -> None:
 
     result = reorder(source, _settings(case))
 
-    assert bool(result.moves) == (result.source != source)
+    assert bool(result.moves) == (result.output != source)
+
+
+def test_quoted_classvar_with_postponed_annotations_keeps_constructor_order() -> None:
+    source = (
+        b"from __future__ import annotations\n\n"
+        b"from dataclasses import dataclass\nfrom typing import ClassVar\n\n\n"
+        b"@dataclass\nclass Item:\n    name: str\n"
+        b'    tag: "ClassVar[str]" = "x"\n'
+    )
+
+    result = reorder(source, compile_settings(resolve(Config())))
+
+    assert result.output == source
+
+
+def test_moved_constants_keep_the_gap_after_a_barrier() -> None:
+    source = b"initialize()\n\n\nlimit = 1\nMIN = 2\nMAX = 3\n"
+
+    result = reorder(source, compile_settings(resolve(Config())))
+
+    assert result.output == b"initialize()\n\n\nMIN = 2\nMAX = 3\n\nlimit = 1\n"
 
 
 def test_move_is_the_fewest_members_that_explain_order() -> None:
     source = b"LIMIT = 1\n\nclass User:\n    name: str\n\n    def save(self):\n        pass\n\n    LIMIT = 2\n"
 
-    result = reorder(source, FileSettings(SettingsTable()).build())
+    result = reorder(source, compile_settings(resolve(Config())))
 
     assert result.moves == (
         Move(body_kind=BodyKind.CLASS, member=GroupedMember("LIMIT", "constant"), line=9, column=4, after=None),
@@ -61,7 +83,7 @@ def test_move_is_the_fewest_members_that_explain_order() -> None:
 def test_escape_in_code_warns_nothing() -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        reorder(b'def load():\n    pass\n\n\nPATTERN = "\\d"\n', FileSettings(SettingsTable()).build())
+        reorder(b'def load():\n    pass\n\n\nPATTERN = "\\d"\n', compile_settings(resolve(Config())))
 
     assert caught == []
 
@@ -70,7 +92,7 @@ def test_source_libcst_cannot_read_is_error() -> None:
     source = b"x = 1\ndef broken(:\n"
 
     with pytest.raises(SourceError) as error:
-        reorder(source, FileSettings(SettingsTable()).build())
+        reorder(source, compile_settings(resolve(Config())))
 
     assert error.value.line == 2
 
@@ -86,18 +108,18 @@ def test_source_error_comes_back_from_another_process() -> None:
 def test_empty_file_stays_empty() -> None:
     source = b""
 
-    result = reorder(source, FileSettings(SettingsTable()).build())
+    result = reorder(source, compile_settings(resolve(Config())))
 
-    assert result.source == source
+    assert result.output == source
 
 
 def test_expression_nested_deeper_than_python_recurses_is_read() -> None:
     # as a generated polynomial: `a + a + ...` nests one level for each term
     source = b"def run():\n    pass\n\n\nTOTAL = " + b" + ".join([b"a"] * 3000) + b"\n"
 
-    result = reorder(source, FileSettings(SettingsTable()).build())
+    result = reorder(source, compile_settings(resolve(Config())))
 
-    assert result.source.startswith(b"TOTAL = a + a")
+    assert result.output.startswith(b"TOTAL = a + a")
 
 
 @pytest.mark.parametrize("terms", [30_000, 100_000])
@@ -105,9 +127,13 @@ def test_expression_nested_deeper_than_ordnung_reads_is_a_source_error(terms: in
     source = b"TOTAL = " + b" + ".join([b"a"] * terms) + b"\n"
 
     with pytest.raises(SourceError, match="nests too deep"):
-        reorder(source, FileSettings(SettingsTable()).build())
+        reorder(source, compile_settings(resolve(Config())))
 
 
 def _settings(case: Path) -> Settings:
     config = case / "ordnung.toml"
-    return (read_config_file(config).settings if config.exists() else FileSettings(SettingsTable())).build()
+    return (
+        read_config_file(config).resolve_for(case / "input.py").settings
+        if config.exists()
+        else compile_settings(resolve(Config()))
+    )

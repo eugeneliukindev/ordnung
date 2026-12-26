@@ -17,7 +17,7 @@ from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
     Annotated,
     Assigned,
-    AssignmentsAreFields,
+    AttributeIs,
     Condition,
     DecoratedBy,
     Inherits,
@@ -28,7 +28,7 @@ from ordnung._internal.domain.conditions import (
     UpperCase,
     Visible,
 )
-from ordnung._internal.domain.member import Statement, Visibility
+from ordnung._internal.domain.member import AttributeKind, Statement, Visibility
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -114,8 +114,8 @@ _TYPE_ALIAS = BuiltinGroup(
         "typing*.NewType",
     ),
 )
-_TYPE_VAR = BuiltinGroup(
-    name="type-var",
+_TYPE_PARAMETER = BuiltinGroup(
+    name="type-parameter",
     parent=_TYPE_ALIAS,
     condition=Assigned("typing*.TypeVar", "typing*.ParamSpec", "typing*.TypeVarTuple"),
 )
@@ -161,10 +161,21 @@ _NAMED_TUPLE = BuiltinGroup(
     parent=_CLASS,
     condition=Inherits("typing*.NamedTuple") | Assigned("typing*.NamedTuple", "collections.namedtuple"),
 )
+DATACLASS_DECORATORS = ("dataclasses.dataclass", "pydantic.dataclasses.dataclass")
+ATTRS_DECORATORS = (
+    "attrs.define",
+    "attrs.mutable",
+    "attrs.frozen",
+    "attr.s",
+    "attr.attrs",
+    "attr.define",
+    "attr.frozen",
+    "attr.mutable",
+)
 _DATACLASS = BuiltinGroup(
     name="dataclass",
     parent=_CLASS,
-    condition=DecoratedBy("dataclasses.dataclass", "attrs.*", "attr.s", "attr.attrs", "pydantic.dataclasses.dataclass"),
+    condition=DecoratedBy(*DATACLASS_DECORATORS, *ATTRS_DECORATORS),
 )
 
 _ABSTRACT_CLASS = BuiltinGroup(
@@ -199,7 +210,7 @@ _MODULE_PRIVATE = tuple(
     for group in (
         _MODULE_VARIABLE,
         _TYPE_ALIAS,
-        _TYPE_VAR,
+        _TYPE_PARAMETER,
         _NEW_TYPE,
         _MODULE_CONSTANT,
         _ALIAS,
@@ -228,7 +239,7 @@ MODULE_GROUPS = (
     _MODULE_VARIABLE,
     _DUNDER_VARIABLE,
     _TYPE_ALIAS,
-    _TYPE_VAR,
+    _TYPE_PARAMETER,
     _NEW_TYPE,
     _MODULE_CONSTANT,
     _ALIAS,
@@ -254,29 +265,29 @@ MODULE_GROUPS = (
 )
 
 _SPECIAL = Visible(Visibility.DUNDER, Visibility.SUNDER)
-# a member of a class whose place among the others is part of what the class is
-IS_FIELD = (
-    (Is(Statement.ANNOTATION) & ~Annotated("typing*.ClassVar")) | (Is(Statement.ASSIGNMENT) & AssignmentsAreFields())
-) & ~_SPECIAL
-# `__dunder__: int` is a field to dataclasses and attrs, not to pydantic: its place among the fields is kept all the same
-MAY_BE_FIELD = IS_FIELD | (Is(Statement.ANNOTATION) & ~Annotated("typing*.ClassVar") & _SPECIAL)
-# `title = property(_get)` and `__iter__ = values` are methods written as assignments
-_IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | RefersToMember())
+IS_FIELD = AttributeIs(AttributeKind.FIELD)
+IS_ENUM_MEMBER = AttributeIs(AttributeKind.ENUM_MEMBER)
+_IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | RefersToMember()) & ~IS_ENUM_MEMBER
 
-_FIELD = BuiltinGroup(name="field", parent=None, condition=IS_FIELD)
-_CLASS_VARIABLE = BuiltinGroup(
-    name="class-variable",
+_ATTRIBUTE = BuiltinGroup(
+    name="attribute",
     parent=None,
-    condition=Is(Statement.ASSIGNMENT, Statement.ANNOTATION) & ~IS_FIELD & ~_IS_METHOD_ASSIGNED,
+    condition=Is(Statement.ASSIGNMENT, Statement.ANNOTATION) & ~_IS_METHOD_ASSIGNED,
 )
-_CLASS_DUNDER_VARIABLE = BuiltinGroup(name="dunder-variable", parent=_CLASS_VARIABLE, condition=_SPECIAL)
+_FIELD = BuiltinGroup(name="field", parent=_ATTRIBUTE, condition=IS_FIELD)
+_ENUM_MEMBER = BuiltinGroup(name="enum-member", parent=_ATTRIBUTE, condition=IS_ENUM_MEMBER)
+_CLASS_DUNDER_VARIABLE = BuiltinGroup(name="dunder-variable", parent=_ATTRIBUTE, condition=_SPECIAL)
 _SUNDER_VARIABLE = BuiltinGroup(
     name="sunder-variable",
     parent=_CLASS_DUNDER_VARIABLE,
     condition=Visible(Visibility.SUNDER),
     variant_of=_CLASS_DUNDER_VARIABLE,
 )
-_CLASS_CONSTANT = BuiltinGroup(name="constant", parent=_CLASS_VARIABLE, condition=UpperCase() | _FINAL)
+_IS_CONSTANT = (UpperCase() | _FINAL) & ~IS_FIELD & ~IS_ENUM_MEMBER & ~_SPECIAL
+_CLASS_VARIABLE = BuiltinGroup(
+    name="class-variable", parent=_ATTRIBUTE, condition=AttributeIs(AttributeKind.CLASS_VARIABLE) & ~_IS_CONSTANT
+)
+_CLASS_CONSTANT = BuiltinGroup(name="constant", parent=_ATTRIBUTE, condition=_IS_CONSTANT)
 
 _NESTED_CLASS = BuiltinGroup(name="nested-class", parent=None, condition=Is(Statement.CLASS))
 
@@ -290,7 +301,7 @@ _DUNDER_METHOD = BuiltinGroup(name="dunder-method", parent=_METHOD, condition=Vi
 _DUNDER_GROUPS = tuple(
     BuiltinGroup(name=name, parent=_DUNDER_METHOD, condition=Named(*(f"__{method}__" for method in methods)))
     for name, methods in (
-        ("lifecycle", ("new", "init", "post_init", "init_subclass", "class_getitem", "del")),
+        ("initialization", ("new", "init", "post_init")),
         ("representation", ("repr", "str", "format", "bytes")),
         ("comparison", ("eq", "ne", "lt", "le", "gt", "ge", "hash")),
         ("conversion", ("bool", "int", "float", "complex", "index", "round", "trunc", "floor", "ceil")),
@@ -338,6 +349,7 @@ _CLASS_PRIVATE = tuple(
         BuiltinGroup(name=f"private-{group.name}", parent=group, condition=_PRIVATE, variant_of=group),
     )
     for group in (
+        _ATTRIBUTE,
         _FIELD,
         _CLASS_VARIABLE,
         _CLASS_CONSTANT,
@@ -359,6 +371,8 @@ _CLASS_MANGLED = tuple(
 
 CLASS_GROUPS = (
     _DOCSTRING,
+    _ATTRIBUTE,
+    _ENUM_MEMBER,
     _FIELD,
     _CLASS_VARIABLE,
     _CLASS_DUNDER_VARIABLE,

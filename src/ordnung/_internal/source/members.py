@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.member import Member, Statement
+from ordnung._internal.source.annotations import Declarations, auto_attribs, read_annotation
 from ordnung._internal.source.scopes import dotted_name
 
 if TYPE_CHECKING:
@@ -23,6 +24,8 @@ class MemberReader:
     # of a node read on a line, in the scope of the body
     qualified_names: Callable[[ast.expr, int], Sequence[str]]
     member_names: frozenset[str]
+    declarations: Declarations
+    postponed: bool = False
 
     def member_of(self, statements: Statements) -> Member:
         """The member the statements of a part start with, which names it."""
@@ -37,11 +40,14 @@ class MemberReader:
                 )
             case [ast.ClassDef() as class_]:
                 metaclasses = [keyword.value for keyword in class_.keywords if keyword.arg == "metaclass"]
+                bases = self._full_names(class_.bases)
                 return Member(
                     statement=statement,
                     name=class_.name,
                     decorators=self._full_names(class_.decorator_list),
-                    bases=self._full_names(class_.bases),
+                    bases=bases,
+                    ancestors=frozenset[str]().union(*(self.declarations.bases.get(base, ()) for base in bases)),
+                    auto_attribs=auto_attribs(class_.decorator_list),
                     metaclass="".join(self._full_names(metaclasses)),
                 )
             case [ast.Assign(targets=targets, value=value)]:
@@ -49,7 +55,10 @@ class MemberReader:
                 return self._assignment(statement, bound[0] if bound else "", value)
             case [ast.AnnAssign(target=target, annotation=annotation, value=value)]:
                 name = target.id if isinstance(target, ast.Name) else ""
-                return replace(self._assignment(statement, name, value), annotation=self._annotation(annotation))
+                return replace(
+                    self._assignment(statement, name, value),
+                    annotation=read_annotation(annotation, self._resolve_annotation, postponed=self.postponed),
+                )
             case _:
                 return Member(statement=statement, name=_name_of(statements))
 
@@ -61,6 +70,7 @@ class MemberReader:
             statement=statement,
             name=name,
             value="" if value is None else self._full_name(value),
+            has_default=value is not None,
             refers_to_member=refers,
             calls=any(isinstance(node, ast.Call) for node in nodes),
             passes_module_name=any(
@@ -71,19 +81,15 @@ class MemberReader:
     def _full_names(self, nodes: Iterable[ast.expr]) -> frozenset[str]:
         return frozenset(self._full_name(node) for node in nodes)
 
-    def _annotation(self, annotation: ast.expr) -> str:
-        """The full name of an annotation; a quoted one, as `"ClassVar[int]"`, goes by the expression it holds."""
-        if not (isinstance(annotation, ast.Constant) and isinstance(annotation.value, str)):
-            return self._full_name(annotation)
-        try:
-            held = ast.parse(annotation.value.strip(), mode="eval").body
-        except SyntaxError:
-            return ""
-        return self._full_name(held, line=annotation.lineno)
+    def _resolve_annotation(self, node: ast.expr, line: int) -> str:
+        names = self.qualified_names(node, line)
+        if len(names) == 1:
+            return self.declarations.aliases.get(names[0], names[0]).removeprefix("builtins.")
+        return dotted_name(node) or ""
 
-    def _full_name(self, node: ast.expr, *, line: int | None = None) -> str:
+    def _full_name(self, node: ast.expr) -> str:
         """The full name of what a node names, calls or subscripts; the name as written when no import tells it."""
-        resolved = sorted(self.qualified_names(node, line or node.lineno))
+        resolved = sorted(self.qualified_names(node, node.lineno))
         dotted = dotted_name(node) or ""
         return (resolved[0] if resolved else dotted).removeprefix("builtins.")
 

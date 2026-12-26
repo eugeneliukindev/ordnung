@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.body import Owner
 from ordnung._internal.domain.member import Statement
+from ordnung._internal.source.annotations import Declarations
 from ordnung._internal.source.members import MemberReader, bound_names, statement_of
 from ordnung._internal.source.scopes import Function
 
@@ -97,7 +98,7 @@ def imports_lazy_annotations(module: ast.Module) -> bool:
 class _Reader:  # noqa: WPS214 - each question of where a statement starts and ends, in one place
     """Reads the bodies of a module from its statements, by the lines they take."""
 
-    __slots__ = ("_lines", "_registers", "_scopes")
+    __slots__ = ("_declarations", "_lines", "_postponed", "_registers", "_scopes")
 
     def __init__(self, lines: SourceLines, scopes: Scopes, registers: Condition) -> None:
         self._lines = lines
@@ -105,6 +106,8 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
         self._registers = registers
 
     def read(self, module: ast.Module) -> list[BodySpans]:
+        self._declarations = Declarations(module, self._scopes)
+        self._postponed = imports_lazy_annotations(module)
         read = list(self._classes_in(module, ()))
         if module.body:
             # the lines above the first statement head the module: they stay
@@ -146,7 +149,13 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
                 same_line.append([statement])
         on_lines = [tuple(each) for each in same_line]
 
-        member_names = frozenset(name for each in on_lines for name in bound_names(each))
+        # A class alias such as `copy = count` is a method alias only for a function target.
+        member_names = frozenset(
+            name
+            for each in on_lines
+            if owner is None or isinstance(each[0], ast.FunctionDef | ast.AsyncFunctionDef)
+            for name in bound_names(each)
+        )
         reader = self._member_reader(scope, member_names)
         spans: list[Span] = []
         previous: Statements = ()
@@ -223,6 +232,8 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
         return MemberReader(
             qualified_names=lambda node, line: self._scopes.qualified_names(node, scope, line=line),
             member_names=member_names,
+            declarations=self._declarations,
+            postponed=self._postponed,
         )
 
 

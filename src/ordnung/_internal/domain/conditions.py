@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, override
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from ordnung._internal.domain.member import Member, Statement, Visibility
+    from ordnung._internal.domain.member import AttributeKind, Member, Statement, Visibility
 
 
 class Condition(ABC):
@@ -135,14 +135,17 @@ class RefersToMember(Condition):
         return member.refers_to_member
 
 
-class AssignmentsAreFields(Condition):
-    """The body of the member takes an assignment with no annotation as a field, as an Enum does."""
+class AttributeIs(Condition):
+    """Match the role of an attribute within its class."""
 
-    __slots__ = ()
+    __slots__ = ("_kind",)
+
+    def __init__(self, kind: AttributeKind) -> None:
+        self._kind = kind
 
     @override
     def matches(self, member: Member) -> bool:
-        return member.assignments_are_fields
+        return member.attribute is self._kind
 
 
 class _Glob(Condition):
@@ -153,13 +156,13 @@ class _Glob(Condition):
     def __init__(self, *patterns: str) -> None:
         self._patterns = _compiled(patterns)
 
-    @override
-    def matches(self, member: Member) -> bool:
-        return any(self._patterns.match(name) is not None for name in self._matched_names(member))
-
     @abstractmethod
     def _matched_names(self, member: Member) -> Iterable[str]:
         """The names of the member the patterns are matched against; an empty name matches none."""
+
+    @override
+    def matches(self, member: Member) -> bool:
+        return any(self._patterns.match(name) is not None for name in self._matched_names(member))
 
 
 class Named(_Glob):
@@ -209,7 +212,7 @@ class Annotated(_Glob):
 
     @override
     def _matched_names(self, member: Member) -> Iterable[str]:
-        return (member.annotation,)
+        return (member.annotation.name,)
 
 
 class Assigned(_Glob):

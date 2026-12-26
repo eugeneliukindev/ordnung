@@ -12,7 +12,7 @@ import click
 
 from ordnung import __version__
 from ordnung._internal.adapters.formatters import FormatterName, FormatterNotFoundError
-from ordnung._internal.cli.files import CommandFiles
+from ordnung._internal.cli.options import CommandOptions
 from ordnung._internal.cli.report import (
     FormatMode,
     OutputFormat,
@@ -25,7 +25,7 @@ from ordnung._internal.cli.report import (
     render_violations,
 )
 from ordnung._internal.config.loader import ConfigError
-from ordnung._internal.violations import RULES
+from ordnung._internal.diagnostics import RULES
 
 _ISSUES = "https://github.com/eugeneliukindev/ordnung/issues"
 
@@ -87,7 +87,7 @@ def commands() -> None:
 
 
 def _shared_parameters() -> list[click.Parameter]:
-    """The options `check` and `format` share, each a field of `CommandFiles`; made anew for each command."""
+    """The options `check` and `format` share, each a field of `CommandOptions`; made anew for each command."""
     return [
         click.Argument(["paths"], nargs=-1, type=click.Path(exists=True, path_type=Path)),
         click.Option(["--exclude"], multiple=True, help="A pattern of what to leave out, in place of the config's."),
@@ -147,28 +147,28 @@ def check(  # noqa: WPS211, WPS216, WPS231 - the options of click, a branch for 
     **shared: Any,  # noqa: ANN401 - click passes each option by its name
 ) -> None:
     """Report the members out of order; with --fix, reorder them."""
-    files = CommandFiles(**shared)
-    if files.show_instead():
+    options = CommandOptions(**shared)
+    if options.inspect():
         return
 
     mode = CheckMode.from_flags(fix=fix, diff=diff)
-    file_results = files.reorder()
-    violations = find_violations_in_files(file_results.files)
+    report = options.reorder()
+    violations = find_violations_in_files(report.files)
     if mode is CheckMode.DIFF:
-        click.echo(render_diff(file_results.changed), nl=False)
+        click.echo(render_diff(report.changed), nl=False)
     elif mode is CheckMode.FIX:
-        files.write(file_results)
+        options.write(report)
 
     if statistics:
         click.echo(render_statistics(violations), nl=False)
-    elif (violations or not files.quiet) and not (mode is CheckMode.FIX and files.stdin_filename is not None):
+    elif (violations or not options.quiet) and not (mode is CheckMode.FIX and options.stdin_filename is not None):
         click.echo(render_violations(violations, output_format, fixable=mode is CheckMode.REPORT), nl=False)
 
-    # under --fix what it fixes is no longer left: the fix itself is told, when asked, and a mistake of a comment
+    # After --fix, only comment issues and --exit-non-zero-on-fix affect the violation status.
     unfixable = any(not violation.fixable for violation in violations)
-    fixed_and_told = exit_non_zero_on_fix and bool(file_results.changed)
-    left = fixed_and_told or unfixable if mode is CheckMode.FIX else bool(violations)
-    sys.exit(_exit_code(errors=file_results.errors, left=left))
+    fail_on_fix = exit_non_zero_on_fix and bool(report.changed)
+    left = fail_on_fix or unfixable if mode is CheckMode.FIX else bool(violations)
+    sys.exit(_exit_code(errors=report.errors, left=left))
 
 
 @commands.command(name="format", params=_shared_parameters())
@@ -181,29 +181,27 @@ def format_(
     **shared: Any,  # noqa: ANN401 - click passes each option by its name
 ) -> None:
     """Reorder the files and report how many changed."""
-    files = CommandFiles(**shared)
-    if files.show_instead():
+    options = CommandOptions(**shared)
+    if options.inspect():
         return
 
     mode = FormatMode.from_flags(check=check_only, diff=diff)
-    file_results = files.reorder()
+    report = options.reorder()
     if mode is FormatMode.DIFF:
-        click.echo(render_diff(file_results.changed), nl=False)
+        click.echo(render_diff(report.changed), nl=False)
     elif mode is FormatMode.CHECK:
-        click.echo(
-            "".join(f"Would reformat: {display_path(changed.path)}\n" for changed in file_results.changed), nl=False
-        )
+        click.echo("".join(f"Would reformat: {display_path(changed.path)}\n" for changed in report.changed), nl=False)
     else:
-        files.write(file_results)
+        options.write(report)
 
-    if not files.quiet and files.stdin_filename is None:
-        changed = len(file_results.changed)
-        summary = render_format_summary(changed, len(file_results.files) - changed, mode)
+    if not options.quiet and options.stdin_filename is None:
+        changed = len(report.changed)
+        summary = render_format_summary(changed, report.successful - changed, mode)
         # under --diff stdout holds the patch alone
         click.echo(summary, nl=False, err=mode is FormatMode.DIFF)
 
-    left = mode is not FormatMode.WRITE and bool(file_results.changed)
-    sys.exit(_exit_code(errors=file_results.errors, left=left))
+    left = mode is not FormatMode.WRITE and bool(report.changed)
+    sys.exit(_exit_code(errors=report.errors, left=left))
 
 
 @commands.command()
@@ -215,15 +213,15 @@ def format_(
 )
 def groups(paths: tuple[Path, ...], config: Path | None) -> None:
     """Show the group of each member of the files, and why a member stays where its group does not put it."""
-    files = CommandFiles(paths=paths, config=config, formatter=FormatterName.NONE, cache=False)
+    options = CommandOptions(paths=paths, config=config, formatter=FormatterName.NONE, cache=False)
 
-    file_results = files.reorder()
+    report = options.reorder(include_clean=True)
     shown_files = (
-        render_groups(file_result.path, file_result.source, file_result.reordered.placements)
-        for file_result in file_results.files
+        render_groups(file_result.path, file_result.original, file_result.reordered.placements)
+        for file_result in report.files
     )
     click.echo("\n".join(shown_files), nl=False)
-    if file_results.errors:
+    if report.errors:
         sys.exit(ExitCode.ERROR)
 
 
@@ -244,7 +242,7 @@ def rule(code: str) -> None:
 def server() -> None:
     """Run the language server an editor talks to over stdin and stdout; it needs ordnung[lsp]."""
     try:
-        from ordnung._internal.cli.server import serve  # noqa: PLC0415 - pygls is an extra, imported once asked for
+        from ordnung._internal.lsp import serve  # noqa: PLC0415 - pygls is an extra, imported once asked for
     except ModuleNotFoundError as error:
         if (error.name or "").partition(".")[0] not in {"pygls", "lsprotocol"}:
             raise

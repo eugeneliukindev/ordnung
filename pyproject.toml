@@ -1,6 +1,6 @@
 [project]
 name = "ordnung"
-version = "0.5.0"
+version = "0.6.0"
 description = "Puts the members of Python modules and classes in the order you configure: a check and a fix"
 readme = "README.md"
 requires-python = ">=3.12,<3.16"  # each new Python is added once the tests pass on it
@@ -132,6 +132,7 @@ select = ["WPS", "E99"]
 ignore = [
     "WPS111",
     "WPS301",  # a submodule is imported by its full name, as importlib.util, and called by it
+    "WPS338",  # ordnung owns method order
     "WPS410",
     "WPS501",
 ]
@@ -143,8 +144,8 @@ max-line-complexity = 21
 # A function is as long as one step it takes: split only to fit a count, it makes the reader jump.
 max-local-variables = 9
 max-module-members = 11
-# `value` is a field of a filter in the API: what a member is assigned.
-allowed-domain-names = ["value"]
+# Filters have a value and a body part has content (a member or barrier).
+allowed-domain-names = ["value", "content"]
 
 per-file-ignores = [
     "*/__init__.py: WPS412",
@@ -157,18 +158,20 @@ per-file-ignores = [
     "src/ordnung/_internal/source/file.py: WPS201, WPS202",  # the reader and the writer of a file
     "src/ordnung/_internal/source/statements.py: WPS201, WPS202",  # each fact of a statement the reading takes
     "src/ordnung/_internal/cli/commands.py: WPS201, WPS202, WPS235",  # the commands, and all they print
-    "src/ordnung/_internal/cli/files.py: WPS201",  # the run of a command: the config, the files, the cache, the output
-    "src/ordnung/_internal/cli/server.py: WPS201",  # the language server: the protocol, the config and the run
+    "src/ordnung/_internal/cli/options.py: WPS201",  # the run of a command: the config, the files, the cache, the output
+    "src/ordnung/_internal/lsp.py: WPS201",  # the language server: the protocol, the config and the run
     "src/ordnung/_internal/reorder.py: WPS201",  # one file reordered, where the source, the plans and the comments meet
     "src/ordnung/_internal/run.py: WPS201",  # the run, where the parts of ordnung meet
     # the orders of the presets, written out as the user writes them, in tables by name that nothing changes
     "src/ordnung/_internal/config/presets.py: WPS226, WPS407",
+    "src/ordnung/_internal/config/integrations.py: WPS204, WPS226, WPS407",
     "src/ordnung/_internal/config/schema.py: WPS202",  # the tables of the config, and how the user writes them
-    "src/ordnung/_internal/config/loader.py: WPS202",  # each step of finding a config and reading its TOML
-    "src/ordnung/_internal/config/builder.py: WPS201, WPS202, WPS235",  # it turns each table into the object of the domain it stands for
+    "src/ordnung/_internal/config/loader.py: WPS201, WPS202",  # TOML, discovery and configuration diagnostics
+    "src/ordnung/_internal/config/resolver.py: WPS201, WPS202",  # inheritance and per-file resolution
+    "src/ordnung/_internal/config/compiler.py: WPS201, WPS202, WPS235",  # it turns each table into the object of the domain it stands for
     "src/ordnung/_internal/cli/report.py: WPS201, WPS202",  # what every command prints, in each format
     # a rule for each kind of statement that moves or goes with another
-    "src/ordnung/_internal/source/code_parts.py: WPS202",
+    "src/ordnung/_internal/source/parts.py: WPS202",
 ]
 
 # The modules of ordnung import one another one way; `just lint` checks them.
@@ -177,15 +180,28 @@ root_package = "ordnung"
 exclude_type_checking_imports = true
 
 [[tool.importlinter.contracts]]
-name = "The command line over the run over the config over the reordering of a file and the adapters over the source over the domain"
+name = "Keep the ordering engine independent of CLI, LSP and configuration"
 type = "layers"
 layers = [
     "ordnung._internal.cli",
-    "ordnung._internal.run | ordnung._internal.violations",
+    "ordnung._internal.lsp",
+    "ordnung._internal.run | ordnung._internal.diagnostics",
     "ordnung._internal.config",
     "ordnung._internal.reorder | ordnung._internal.adapters",
     "ordnung._internal.source",
     "ordnung._internal.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Keep configuration parsing and inheritance out of the compiler"
+type = "layers"
+layers = [
+    "ordnung._internal.config.loader",
+    "ordnung._internal.config.resolver",
+    "ordnung._internal.config.compiler",
+    "ordnung._internal.config.validation | ordnung._internal.config.presets",
+    "ordnung._internal.config.integrations",
+    "ordnung._internal.config.schema",
 ]
 
 [tool.mypy]
@@ -279,7 +295,7 @@ typing-extensions = false
 
 [tool.ruff.lint.flake8-type-checking]
 # msgspec reads the annotations of a struct as it runs: their names stay imported
-runtime-evaluated-base-classes = ["msgspec.Struct", "ordnung._internal.config.schema._Table"]
+runtime-evaluated-base-classes = ["msgspec.Struct", "ordnung._internal.config.schema._Config"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"

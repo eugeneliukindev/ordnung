@@ -2,26 +2,24 @@
 managers = { value = ["*Manager"] }
 tests = { kind = ["method"], name = ["test_*"], sort = "name" }
 
-[[class.overrides]]
-name = "django-model"
-match = { base = ["django.db.models.Model", "*Model"] }
+[class.orders.django-model]
 plain-assignments = "field"
-group-order = [
-    "docstring",
-    "field",
-    "managers",
-    "nested-class",
-    "dunder-method",
-    "name:save",
-    "property",
-    "method",
-    "*"
-]
+order = ["docstring", "field", "managers", "nested-class", "dunder-method", "name:save", "property", "method", "*"]
 
-[[class.overrides]]
+[class.orders.statuses]
+order = ["docstring", "sunder-variable", "enum-member", "sunder-method", "*"]
+
+[class.orders.tests]
+order = ["docstring", "tests", "*"]
+
+[[class.rules]]
+match = { base = ["django.db.models.Model", "*Model"] }
+use = "django-model"
+
+[[class.rules]]
 match = { kind = ["enum"] }
-group-order = ["docstring", "sunder-variable", "field", "sunder-method", "*"]
+use = "statuses"
 
-[[class.overrides]]
+[[class.rules]]
 match = { name = ["Test*"] }
-group-order = ["docstring", "tests", "*"]
+use = "tests"

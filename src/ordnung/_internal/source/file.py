@@ -13,10 +13,10 @@ from functools import partial
 from typing import TYPE_CHECKING, Self, override
 
 from ordnung._internal.domain.body import Barrier, Body, Owner, Part
-from ordnung._internal.source.code_parts import CodePart, join, split
 from ordnung._internal.source.comments import skips_file
+from ordnung._internal.source.dependencies import PartReads
 from ordnung._internal.source.lines import SourceLines
-from ordnung._internal.source.names import PartReads
+from ordnung._internal.source.parts import CodePart, join, split
 from ordnung._internal.source.scopes import Scopes
 from ordnung._internal.source.statements import body_spans, imports_lazy_annotations
 
@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.planner import Plan
-    from ordnung._internal.source.code_parts import CodeSection, SectionComments
     from ordnung._internal.source.lines import Comment
+    from ordnung._internal.source.parts import CodeSection, SectionComments
     from ordnung._internal.source.statements import BodySpans, Span
 
 
@@ -35,7 +35,7 @@ _READING_RECURSION_LIMIT = 20_000
 
 
 class SourceError(Exception):
-    """The source is no Python that `ast` can read."""
+    """Python could not parse the source."""
 
     def __init__(self, line: int, column: int, reason: str) -> None:
         """Take where the source fails to parse, the line from 1 and the column from 0, and why."""
@@ -52,7 +52,7 @@ class SourceError(Exception):
 
 
 class UnexpectedChangeError(Exception):
-    """The module written holds more than its parts moved: a bug of ordnung, the file must not be written."""
+    """Reordering changed the source beyond the allowed moves. Abort before writing."""
 
 
 class TargetVersion(StrEnum):
@@ -260,11 +260,11 @@ def _part_of(code_parts: Sequence[CodePart | CodeSection], index: int) -> Part:
         # a section heads the part right below it
         below = code_parts[index + 1]
         line = below.spans[0].line if isinstance(below, CodePart) else 0
-        return Part(holds=Barrier.SECTION, line=line, column=0)
+        return Part(content=Barrier.SECTION, line=line, column=0)
 
     span = code_part.spans[0]
-    holds = Barrier.CODE if code_part.is_barrier else span.member
-    return Part(holds=holds, line=span.line, column=span.column)
+    content = Barrier.CODE if code_part.is_barrier else span.member
+    return Part(content=content, line=span.line, column=span.column)
 
 
 def _receivers(owner: Owner | None) -> frozenset[str]:

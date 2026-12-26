@@ -1,0 +1,2 @@
+[class]
+order = ["attribute", "method", "*", "private", "mangled"]
