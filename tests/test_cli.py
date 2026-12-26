@@ -449,9 +449,19 @@ def test_overlapping_paths_are_checked_once(project: Path) -> None:
     assert result.stdout.count("ORD001") == 1
 
 
-def test_late_batch_failure_preserves_earlier_files(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("newline", [pytest.param("\n", id="lf"), pytest.param("\r\n", id="crlf")])
+def test_late_batch_failure_preserves_earlier_files(
+    project: Path, monkeypatch: pytest.MonkeyPatch, newline: str
+) -> None:
+    first = project / "app.py"
+    second = project / "clean.py"
+    first.write_text(OUT_OF_ORDER, newline=newline)
+    second.write_text(IN_ORDER, newline=newline)
+    original = first.read_bytes()
+    failing_source = second.read_bytes()
+
     def fail_second(source: bytes, settings: Settings) -> ReorderResult:
-        if source == IN_ORDER.encode():
+        if source == failing_source:
             message = "last batch"
             raise RuntimeError(message)
         return reorder(source, settings)
@@ -463,7 +473,7 @@ def test_late_batch_failure_preserves_earlier_files(project: Path, monkeypatch: 
 
     assert isinstance(result.exception, RuntimeError)
     assert str(result.exception) == "last batch"
-    assert (project / "app.py").read_text() == OUT_OF_ORDER
+    assert first.read_bytes() == original
 
 
 def test_clean_file_is_not_parsed_again(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
