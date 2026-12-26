@@ -12,7 +12,8 @@ from ordnung._internal.config.loader import read_config_file
 from ordnung._internal.config.resolver import resolve
 from ordnung._internal.config.schema import Config
 from ordnung._internal.domain.body import BodyKind
-from ordnung._internal.domain.planner import GroupedMember, Move
+from ordnung._internal.domain.order import GroupedMember, Sort
+from ordnung._internal.domain.plan import Move
 from ordnung._internal.reorder import reorder
 from ordnung._internal.source.file import SourceError
 
@@ -47,6 +48,18 @@ def test_moves_tell_whether_case_changes(case: Path) -> None:
     result = reorder(source, _settings(case))
 
     assert bool(result.moves) == (result.output != source)
+
+
+def test_call_order_keeps_classes_in_their_own_group() -> None:
+    source = b"def helper():\n    return 0\n\n\ndef build():\n    return Item(helper())\n\n\nclass Item: ...\n"
+    settings = compile_settings(resolve(Config(sort=Sort.CALLS)))
+
+    result = reorder(source, settings)
+
+    assert (
+        result.output
+        == b"class Item: ...\n\n\ndef build():\n    return Item(helper())\n\n\ndef helper():\n    return 0\n"
+    )
 
 
 def test_quoted_classvar_with_postponed_annotations_keeps_constructor_order() -> None:
@@ -128,6 +141,36 @@ def test_expression_nested_deeper_than_ordnung_reads_is_a_source_error(terms: in
 
     with pytest.raises(SourceError, match="nests too deep"):
         reorder(source, compile_settings(resolve(Config())))
+
+
+@pytest.mark.parametrize("ending", [pytest.param(b"\n", id="lf"), pytest.param(b"\r\n", id="crlf")])
+def test_multiline_decorator_moves_with_its_opening_line(ending: bytes) -> None:
+    settings = compile_settings(resolve(Config(sort=Sort.NAME)))
+    decorated = b"@(\n    # decorator\n    staticmethod\n)\n@classmethod\ndef a(): ...".replace(b"\n", ending)
+    earlier = b"def z(): ..."
+    gap = ending * 3
+
+    result = reorder(earlier + gap + decorated, settings)
+
+    assert result.output == decorated + gap + earlier
+    assert reorder(result.output, settings).output == result.output
+
+
+def test_skip_file_inside_a_string_is_text() -> None:
+    source = b'message = """\n# ordnung: skip-file\n"""\n\n\ndef z(): ...\n\n\ndef a(): ...\n'
+    settings = compile_settings(resolve(Config(sort=Sort.NAME)))
+
+    result = reorder(source, settings)
+
+    assert result.output.endswith(b"def a(): ...\n\n\ndef z(): ...\n")
+
+
+def test_skip_file_on_broken_code() -> None:
+    source = b"# ordnung: skip-file\ndef broken(:\n"
+
+    result = reorder(source, compile_settings(resolve(Config())))
+
+    assert result.output == source
 
 
 def _settings(case: Path) -> Settings:

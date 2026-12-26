@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
 from ordnung._internal.domain.member import Statement
-from ordnung._internal.source.comments import Pragma, is_noqa, parse_pragma
+from ordnung._internal.source.comments import Pragma, parse_pragma
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -28,9 +28,14 @@ class CodePart:
     """Statements that move together, with the lines above the first of them."""
 
     spans: tuple[Span, ...]
-    is_barrier: bool
+    fixed: bool
     # how many leading lines of the first span head a section, which keeps them in place
     headed: int = 0
+
+    @property
+    def noqa_lines(self) -> tuple[int, ...]:
+        """Every suppression protects the whole group, including overloads and setters."""
+        return tuple(line for span in self.spans for line in span.noqa_lines)
 
     @property
     def bound_names(self) -> set[str]:
@@ -55,7 +60,7 @@ def split(spans: Sequence[Span], *, section_comments: SectionComments) -> list[C
 
         previous = parts[-1] if parts else None
         if isinstance(previous, CodePart) and span.goes_with_previous:
-            parts[-1] = CodePart((*previous.spans, span), previous.is_barrier or switched_off, previous.headed)
+            parts[-1] = CodePart((*previous.spans, span), previous.fixed or switched_off, previous.headed)
         else:
             parts.append(CodePart((span,), _stays(span, switched_off=switched_off, first=not parts), len(heading)))
 
@@ -184,7 +189,7 @@ def _names_defined_twice_kept(parts: list[CodePart | CodeSection]) -> list[CodeP
     """The parts with each one that defines a name another defines too kept in place: which wins depends on order."""
     counts = Counter(name for part in parts if isinstance(part, CodePart) for name in part.bound_names)
     return [
-        replace(part, is_barrier=True)
+        replace(part, fixed=True)
         if isinstance(part, CodePart) and any(counts[name] > 1 for name in part.bound_names)
         else part
         for part in parts
@@ -235,8 +240,8 @@ def _heading(lines: tuple[Line, ...], *, section_comments: SectionComments) -> t
 
 
 def _stays(span: Span, *, switched_off: bool, first: bool) -> bool:
-    """Whether statements stay where they are: under `# ordnung: off`, under a noqa of ordnung, or run for an effect."""
-    if switched_off or any(map(is_noqa, span.naming_comments)):
+    """Whether statements stay where they are: under `# ordnung: off` or run for an effect."""
+    if switched_off:
         return True
     match span.member.statement:
         case Statement.OTHER:

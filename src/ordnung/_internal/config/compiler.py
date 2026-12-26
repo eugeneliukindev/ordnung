@@ -34,7 +34,6 @@ from ordnung._internal.domain.conditions import (
     Visible,
 )
 from ordnung._internal.domain.groups import BuiltinGroup, InGroup, builtin_groups, builtin_groups_by_name
-from ordnung._internal.domain.member import BuiltinOrder
 from ordnung._internal.domain.order import (
     ANY_PRIVATE,
     AnyPrivate,
@@ -84,9 +83,9 @@ def compile_settings(config: Config) -> Settings:
             orders=tuple(_class_orders(config)),
             default=default,
             models=tuple(
-                (BuiltinOrder(name), _class_match(definition.match))
-                for name, definition in BUILTIN_ORDERS.items()
-                if name not in {BuiltinOrder.SQLALCHEMY, BuiltinOrder.PYTEST, BuiltinOrder.UNITTEST}
+                (_class_match(definition.match), definition.semantics)
+                for definition in BUILTIN_ORDERS.values()
+                if definition.semantics is not None and definition.recognize_model
             ),
         ),
         section_comments=config.section_comments,
@@ -313,4 +312,5 @@ def _named_order(
             sort=sort,
         ),
         plain_assignments=definition.plain_assignments,
+        semantics=shipped.semantics if shipped else None,
     )

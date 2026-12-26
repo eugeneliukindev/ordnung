@@ -11,15 +11,16 @@ from dataclasses import dataclass
 from itertools import takewhile
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.body import Owner
 from ordnung._internal.domain.member import Statement
 from ordnung._internal.source.annotations import Declarations
+from ordnung._internal.source.comments import is_noqa
 from ordnung._internal.source.members import MemberReader, bound_names, statement_of
 from ordnung._internal.source.scopes import Function
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
+    from ordnung._internal.domain.body import Owner
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.member import Member
     from ordnung._internal.source.lines import SourceLines
@@ -51,7 +52,7 @@ class Span:
     line: int
     column: int
     # at the end of a decorator, of the `def` or `class`, or of a simple statement
-    naming_comments: tuple[str, ...]
+    noqa_lines: tuple[int, ...]
     # the member the statements make, named by the first of them
     member: Member
     # by a definition or an assignment
@@ -73,13 +74,15 @@ class BodySpans:
     registers: Callable[[Function], bool]
 
 
-def body_spans(module: ast.Module, lines: SourceLines, scopes: Scopes, *, registers: Condition) -> list[BodySpans]:
+def body_spans(
+    module: ast.Module, lines: SourceLines, scopes: Scopes, *, registers: Condition, postponed: bool
+) -> list[BodySpans]:
     """The bodies of a module, each class inside a body before the body, the module last.
 
     `registers` matches a function whose decorator may register it. A class on one line, as `class A: pass`, has no
     body of its own; the lines above the first statement of the module head it, and stay out of its spans.
     """
-    return _Reader(lines, scopes, registers).read(module)
+    return _Reader(lines, scopes, registers, postponed=postponed).read(module)
 
 
 def imports_lazy_annotations(module: ast.Module) -> bool:
@@ -100,18 +103,18 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
 
     __slots__ = ("_declarations", "_lines", "_postponed", "_registers", "_scopes")
 
-    def __init__(self, lines: SourceLines, scopes: Scopes, registers: Condition) -> None:
+    def __init__(self, lines: SourceLines, scopes: Scopes, registers: Condition, *, postponed: bool) -> None:
         self._lines = lines
         self._scopes = scopes
         self._registers = registers
+        self._postponed = postponed
 
     def read(self, module: ast.Module) -> list[BodySpans]:
         self._declarations = Declarations(module, self._scopes)
-        self._postponed = imports_lazy_annotations(module)
         read = list(self._classes_in(module, ()))
         if module.body:
             # the lines above the first statement head the module: they stay
-            above = _first_line(module.body[0]) - 1
+            above = self._first_line(module.body[0]) - 1
             read.append(self._body(module.body, above, owner=None, scope=self._scopes.module))
         return read
 
@@ -136,7 +139,7 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
         around = scope.parent
         if around is None:  # pragma: no cover  # a class is inside a module at least
             raise AssertionError(node)
-        owner = Owner(name=name, line=node.lineno, member=self._member_reader(around, frozenset()).member_of((node,)))
+        owner = self._member_reader(around, frozenset()).owner_of(node, name)
         return self._body(node.body, header_end, owner=owner, scope=scope)
 
     def _body(self, statements: Sequence[ast.stmt], above: int, *, owner: Owner | None, scope: Scope) -> BodySpans:
@@ -173,7 +176,7 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
 
     def _span(self, statements: Statements, above: int, *, reader: MemberReader, previous: Statements) -> Span:
         """The span of statements on their lines, below the line `above` and the `previous` statements."""
-        start = _first_line(statements[0])
+        start = self._first_line(statements[0])
         leading = tuple(
             Line(self._lines.text(line), None if self._lines.is_blank(line) else self._lines.comment(line))
             for line in range(above + 1, start)
@@ -184,7 +187,7 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
             last=self._last(statements[-1]),
             line=statements[0].lineno,
             column=statements[0].col_offset,
-            naming_comments=self._naming_comments(statements),
+            noqa_lines=self._noqa_lines(statements),
             member=reader.member_of(statements),
             binds=frozenset(bound_names(statements)),
             goes_with_previous=_goes_with(statements, previous, leading=leading),
@@ -210,23 +213,23 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
         if self._lines.indent(first.lineno) != first.col_offset:
             # the body goes on, after the colon, on the line of the header
             return first.lineno
-        line = _first_line(first) - 1
+        line = self._first_line(first) - 1
         while line > node.lineno and self._lines.is_between(line):
             line -= 1
         return line
 
-    def _naming_comments(self, statements: Statements) -> tuple[str, ...]:
+    def _noqa_lines(self, statements: Statements) -> tuple[int, ...]:
         """The comments at the end of the lines that name a member: its decorators, and its `def`, `class` or line."""
         match statements:
             case [ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() as definition]:
-                ends = [decorator.end_lineno or decorator.lineno for decorator in definition.decorator_list]
+                ends = [self._lines.decorator(decorator.lineno)[1] for decorator in definition.decorator_list]
                 ends.append(self._header_end(definition))
             case [statement] if _last_block(statement):
                 # a compound statement names no member
                 ends = []
             case _:
                 ends = [statements[-1].end_lineno or statements[-1].lineno]
-        return tuple(comment for line in ends if (comment := self._lines.comment(line)) is not None)
+        return tuple(line for line in ends if (comment := self._lines.comment(line)) and is_noqa(comment))
 
     def _member_reader(self, scope: Scope, member_names: frozenset[str]) -> MemberReader:
         return MemberReader(
@@ -236,17 +239,11 @@ class _Reader:  # noqa: WPS214 - each question of where a statement starts and e
             postponed=self._postponed,
         )
 
-
-def _first_line(statement: ast.stmt) -> int:
-    match statement:
-        case (
-            ast.FunctionDef(decorator_list=[first, *_])
-            | ast.AsyncFunctionDef(decorator_list=[first, *_])
-            | ast.ClassDef(decorator_list=[first, *_])
-        ):
-            return first.lineno
-        case _:
-            return statement.lineno
+    def _first_line(self, statement: ast.stmt) -> int:
+        if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and statement.decorator_list:
+            first, _ = self._lines.decorator(statement.decorator_list[0].lineno)
+            return first
+        return statement.lineno
 
 
 def _last_block(statement: ast.stmt) -> list[ast.stmt]:  # noqa: WPS212 - a return for each compound statement

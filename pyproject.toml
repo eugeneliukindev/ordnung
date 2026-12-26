@@ -164,7 +164,6 @@ per-file-ignores = [
     "src/ordnung/_internal/run.py: WPS201",  # the run, where the parts of ordnung meet
     # the orders of the presets, written out as the user writes them, in tables by name that nothing changes
     "src/ordnung/_internal/config/presets.py: WPS226, WPS407",
-    "src/ordnung/_internal/config/integrations.py: WPS204, WPS226, WPS407",
     "src/ordnung/_internal/config/schema.py: WPS202",  # the tables of the config, and how the user writes them
     "src/ordnung/_internal/config/loader.py: WPS201, WPS202",  # TOML, discovery and configuration diagnostics
     "src/ordnung/_internal/config/resolver.py: WPS201, WPS202",  # inheritance and per-file resolution

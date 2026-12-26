@@ -31,8 +31,11 @@ engine. Keep Click, editor messages and file writes at the edges.
 | Analysis of one source, including suppression comments | `reorder.py` |
 | Parsing, dependencies, comments and spacing | `source/` |
 | Type aliases and known local ancestors | `source/annotations.py` |
-| Declaration kinds for ordinary classes and models | `domain/attributes.py` |
-| Group selection, safety constraints and planning | `domain/` |
+| Declaration kinds for ordinary classes and models | `domain/roles.py` |
+| Group selection and ranking | `domain/groups.py`, `domain/order.py` |
+| Protecting dependencies and declaration order | `domain/rules.py`, `config/integrations/` |
+| Deciding the order of one body | `domain/planner.py`, `domain/sorting.py` |
+| Explaining moves and constraints | `domain/plan.py` |
 
 `just check` enforces the import directions in `pyproject.toml`. The domain can plan a
 reordering without importing the parser, reading a configuration file or knowing which
@@ -50,7 +53,7 @@ command requested it.
    `Run.reorder_source` accepts bytes from stdin or the editor.
 4. `reorder` reads the source, plans each body and returns a `ReorderResult`. A `Body`
    represents a module or class. A `Part` contains a movable `Member` or a fixed `Barrier`.
-   The planner records moves and explains why some members must stay in place.
+   The planner decides the permutation. A `Plan` explains moves and constraints on demand.
 5. `FileResult` keeps the original bytes, analysis and final output. Only unchanged files
    without diagnostics qualify for the clean cache. The CLI waits for analysis to finish
    before writing changes. The language server returns edits to the client.
@@ -79,7 +82,14 @@ case to `tests/cases` that would break without it, and a row to `docs/advanced/s
 Add a selection example to `docs/reference/presets.md`.
 
 **A built-in class order.** Add its name to `BuiltinOrder` in `domain/member.py` and
-a `BuiltinClassOrder` to `BUILTIN_ORDERS` in `config/integrations.py`.
+define a `BuiltinClassOrder` in `config/integrations/`. Register it in `BUILTIN_ORDERS`.
+For a layout alone, supply the matching rule and groups. For simple field detection
+pass a module-level function to `FieldSemantics` so the settings can cross a process
+boundary. For decisions that need the enclosing class, implement `ClassSemantics.role_of`.
+Return `None` for ordinary declarations. Keep model-specific constraints with this
+decision. A user-selected layout can change placement while these constraints still apply.
+For order-sensitive constructs, add a trusted example to `tests/test_semantics.py`.
+It checks permutations against Python itself and formats each result a second time.
 Choose which presets enable it in `config/presets.py`.
 Add an annotated example to `docs/examples` and link it from the index. The tests compare the
 example labels with the groups selected by the engine.

@@ -62,12 +62,3 @@ def read_annotation(node: ast.expr, resolve: Callable[[ast.expr, int], str], *, 
         node = node.slice.elts[0] if isinstance(node.slice, ast.Tuple) and node.slice.elts else node.slice
         inner = resolve(node, line)
     return Annotation(outer, inner, postponed_string=quoted and postponed)
-
-
-def auto_attribs(decorators: list[ast.expr]) -> bool | None:
-    """Read an explicit boolean field mode from an attrs decorator."""
-    keywords = (option for call in decorators if isinstance(call, ast.Call) for option in call.keywords)
-    for keyword in keywords:
-        if keyword.arg == "auto_attribs" and isinstance(keyword.value, ast.Constant):
-            return bool(keyword.value.value)
-    return None

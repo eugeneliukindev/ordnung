@@ -6,8 +6,9 @@ import ast
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from ordnung._internal.domain.body import Owner
 from ordnung._internal.domain.member import Member, Statement
-from ordnung._internal.source.annotations import Declarations, auto_attribs, read_annotation
+from ordnung._internal.source.annotations import Declarations, read_annotation
 from ordnung._internal.source.scopes import dotted_name
 
 if TYPE_CHECKING:
@@ -27,6 +28,21 @@ class MemberReader:
     declarations: Declarations
     postponed: bool = False
 
+    def owner_of(self, node: ast.ClassDef, name: str) -> Owner:
+        """Keep class-only options with the body they affect."""
+        member = self.member_of((node,))
+        flags = tuple(
+            (decorator, option.arg, option.value.value)
+            for decorator, expression in zip(member.decorators, node.decorator_list, strict=True)
+            if isinstance(expression, ast.Call)
+            for option in expression.keywords
+            if option.arg and isinstance(option.value, ast.Constant) and isinstance(option.value.value, bool)
+        )
+
+        return Owner(
+            name=name, line=node.lineno, member=member, ignored_names=_ignored_names(node), decorator_flags=flags
+        )
+
     def member_of(self, statements: Statements) -> Member:
         """The member the statements of a part start with, which names it."""
         statement = statement_of(statements)
@@ -35,7 +51,7 @@ class MemberReader:
                 return Member(
                     statement=statement,
                     name=function.name,
-                    decorators=self._full_names(function.decorator_list),
+                    decorators=tuple(map(self._full_name, function.decorator_list)),
                     is_async=isinstance(function, ast.AsyncFunctionDef),
                 )
             case [ast.ClassDef() as class_]:
@@ -44,10 +60,9 @@ class MemberReader:
                 return Member(
                     statement=statement,
                     name=class_.name,
-                    decorators=self._full_names(class_.decorator_list),
+                    decorators=tuple(map(self._full_name, class_.decorator_list)),
                     bases=bases,
                     ancestors=frozenset[str]().union(*(self.declarations.bases.get(base, ()) for base in bases)),
-                    auto_attribs=auto_attribs(class_.decorator_list),
                     metaclass="".join(self._full_names(metaclasses)),
                 )
             case [ast.Assign(targets=targets, value=value)]:
@@ -190,3 +205,30 @@ def _simple_statements(statement: ast.stmt) -> Iterator[ast.stmt]:
     for block in blocks:
         for inner in block:
             yield from _simple_statements(inner)
+
+
+def _ignored_names(owner: ast.ClassDef) -> frozenset[str]:
+    """Read literal _ignore_ declarations without evaluating the class body."""
+    for node in owner.body:
+        match node:
+            case ast.Assign(targets=[ast.Name(id="_ignore_")], value=value):
+                return _literal_names(value)
+            case ast.AnnAssign(target=ast.Name(id="_ignore_"), value=value):
+                return _literal_names(value)
+            case _:
+                pass
+    return frozenset()
+
+
+def _literal_names(value: ast.expr | None) -> frozenset[str]:
+    match value:
+        case ast.Constant(value=str(names)):
+            return frozenset(names.replace(",", " ").split())
+        case ast.List(elts=elements) | ast.Tuple(elts=elements) | ast.Set(elts=elements):
+            return frozenset(
+                element.value
+                for element in elements
+                if isinstance(element, ast.Constant) and isinstance(element.value, str)
+            )
+        case _:
+            return frozenset()

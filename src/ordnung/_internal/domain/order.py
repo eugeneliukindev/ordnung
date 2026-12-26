@@ -6,9 +6,9 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.attributes import Attributes
 from ordnung._internal.domain.groups import BuiltinGroup, classify
-from ordnung._internal.domain.member import BuiltinOrder, Visibility
+from ordnung._internal.domain.member import Visibility
+from ordnung._internal.domain.roles import ClassSemantics, FieldSemantics
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -74,6 +74,28 @@ class Rank:
     entry_index: int
     group: str
     sort: Sort
+
+
+@dataclass(frozen=True, slots=True)
+class GroupedMember:
+    """A member by its name and the name of its group."""
+
+    # empty for a block with no name, such as `if TYPE_CHECKING:`
+    name: str
+    group: str
+
+
+@dataclass(frozen=True, slots=True)
+class RankedMember:
+    """A member that may move, with the entry its group gives it."""
+
+    member: Member
+    rank: Rank
+
+    @property
+    def grouped(self) -> GroupedMember:
+        """The member by its name and its group."""
+        return GroupedMember(self.member.name, self.rank.group)
 
 
 class Order:
@@ -163,6 +185,7 @@ class ClassOrder:
     match: Condition
     order: Order
     plain_assignments: PlainAssignments | None
+    semantics: ClassSemantics | None = None
     automatic: bool = False
 
     def matches(self, member: Member, inherited: Member) -> bool:
@@ -176,9 +199,9 @@ class ClassOrderSelector:
 
     orders: tuple[ClassOrder, ...]
     default: ClassOrder
-    models: tuple[tuple[BuiltinOrder, Condition], ...]
+    models: tuple[tuple[Condition, ClassSemantics], ...]
 
-    def select(self, member: Member) -> tuple[ClassOrder, Attributes]:
+    def select(self, member: Member) -> tuple[ClassOrder, ClassSemantics]:
         """Resolve placement separately from the model's attribute semantics."""
         inherited = replace(member, bases=member.bases | member.ancestors) if member.ancestors else member
         selected = next(
@@ -187,8 +210,5 @@ class ClassOrderSelector:
         )
 
         # A test layout or a custom rule must never hide an actual model, especially an enum.
-        model = next((name for name, match in self.models if match.matches(inherited)), None)
-        if model is None and selected.name is not None and selected.name in BuiltinOrder:
-            model = BuiltinOrder(selected.name)
-
-        return selected, Attributes.for_class(member, model=model, plain=selected.plain_assignments)
+        semantics = next((model for match, model in self.models if match.matches(inherited)), selected.semantics)
+        return selected, semantics or FieldSemantics()

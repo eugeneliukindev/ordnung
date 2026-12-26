@@ -14,7 +14,8 @@ from ordnung._internal.source.comments import parse_pragma
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ordnung._internal.domain.planner import GroupedMember, Move
+    from ordnung._internal.domain.order import GroupedMember
+    from ordnung._internal.domain.plan import Move
     from ordnung._internal.reorder import CommentIssue, ReorderResult
 
 
@@ -69,7 +70,7 @@ RULES = (
         summary="a noqa of ordnung that keeps nothing in place",
         explanation=(
             "A `# noqa` that names a code of ordnung keeps a member in place, and the members around it on their "
-            "side of it. This one keeps nothing: without it, the same members would move.\n\n"
+            "side of it. Removing this one leaves the final order unchanged.\n\n"
             "Take the code of ordnung out of the noqa, or the noqa out of the line. A `# noqa` with no code is left "
             "alone: it may be meant for another linter."
         ),

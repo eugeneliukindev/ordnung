@@ -45,6 +45,9 @@ class Owner:
     line: int
     # the class itself, as a member of the body around it
     member: Member
+    ignored_names: frozenset[str] = frozenset()
+    # Resolved decorator name, keyword and literal flag, in source order.
+    decorator_flags: tuple[tuple[str, str, bool], ...] = ()
 
 
 @dataclass(frozen=True, slots=True, order=True)

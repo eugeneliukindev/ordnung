@@ -17,7 +17,6 @@ from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
     Annotated,
     Assigned,
-    AttributeIs,
     Condition,
     DecoratedBy,
     Inherits,
@@ -25,10 +24,11 @@ from ordnung._internal.domain.conditions import (
     Metaclass,
     Named,
     RefersToMember,
+    RoleIs,
     UpperCase,
     Visible,
 )
-from ordnung._internal.domain.member import AttributeKind, Statement, Visibility
+from ordnung._internal.domain.member import MemberRole, Statement, Visibility
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -265,14 +265,14 @@ MODULE_GROUPS = (
 )
 
 _SPECIAL = Visible(Visibility.DUNDER, Visibility.SUNDER)
-IS_FIELD = AttributeIs(AttributeKind.FIELD)
-IS_ENUM_MEMBER = AttributeIs(AttributeKind.ENUM_MEMBER)
-_IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | RefersToMember()) & ~IS_ENUM_MEMBER
+IS_FIELD = RoleIs(MemberRole.FIELD)
+IS_ENUM_MEMBER = RoleIs(MemberRole.ENUM_MEMBER)
+_IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | RefersToMember())
 
 _ATTRIBUTE = BuiltinGroup(
     name="attribute",
     parent=None,
-    condition=Is(Statement.ASSIGNMENT, Statement.ANNOTATION) & ~_IS_METHOD_ASSIGNED,
+    condition=IS_ENUM_MEMBER | (Is(Statement.ASSIGNMENT, Statement.ANNOTATION) & ~_IS_METHOD_ASSIGNED),
 )
 _FIELD = BuiltinGroup(name="field", parent=_ATTRIBUTE, condition=IS_FIELD)
 _ENUM_MEMBER = BuiltinGroup(name="enum-member", parent=_ATTRIBUTE, condition=IS_ENUM_MEMBER)
@@ -285,16 +285,16 @@ _SUNDER_VARIABLE = BuiltinGroup(
 )
 _IS_CONSTANT = (UpperCase() | _FINAL) & ~IS_FIELD & ~IS_ENUM_MEMBER & ~_SPECIAL
 _CLASS_VARIABLE = BuiltinGroup(
-    name="class-variable", parent=_ATTRIBUTE, condition=AttributeIs(AttributeKind.CLASS_VARIABLE) & ~_IS_CONSTANT
+    name="class-variable", parent=_ATTRIBUTE, condition=RoleIs(MemberRole.CLASS_VARIABLE) & ~_IS_CONSTANT
 )
 _CLASS_CONSTANT = BuiltinGroup(name="constant", parent=_ATTRIBUTE, condition=_IS_CONSTANT)
 
-_NESTED_CLASS = BuiltinGroup(name="nested-class", parent=None, condition=Is(Statement.CLASS))
+_NESTED_CLASS = BuiltinGroup(name="nested-class", parent=None, condition=Is(Statement.CLASS) & ~IS_ENUM_MEMBER)
 
 _METHOD = BuiltinGroup(
     name="method",
     parent=None,
-    condition=Is(Statement.FUNCTION) | _IS_METHOD_ASSIGNED,
+    condition=(Is(Statement.FUNCTION) | _IS_METHOD_ASSIGNED) & ~IS_ENUM_MEMBER,
 )
 _DUNDER_METHOD = BuiltinGroup(name="dunder-method", parent=_METHOD, condition=Visible(Visibility.DUNDER))
 

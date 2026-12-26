@@ -2,19 +2,17 @@ from __future__ import annotations
 
 import ast
 from textwrap import dedent
-from typing import TYPE_CHECKING
 
 import pytest
 
-from ordnung._internal.domain.attributes import Attributes
+from ordnung._internal.config.integrations import BUILTIN_ORDERS
+from ordnung._internal.domain.body import Owner
 from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS, BuiltinGroup, classify
-from ordnung._internal.domain.member import BuiltinOrder
+from ordnung._internal.domain.member import BuiltinOrder, Member, Statement
+from ordnung._internal.domain.roles import FieldSemantics
 from ordnung._internal.source.annotations import Declarations
 from ordnung._internal.source.members import MemberReader, bound_names
 from ordnung._internal.source.scopes import Scopes
-
-if TYPE_CHECKING:
-    from ordnung._internal.domain.member import Member
 
 
 @pytest.mark.parametrize(
@@ -214,7 +212,12 @@ def _last_member(source: str, *, in_class: bool, model: BuiltinOrder | None = No
         member_names=frozenset(name for statement in body for name in bound_names((statement,))),
     )
     member = reader.member_of((body[-1],))
-    return Attributes(model).classify(member) if in_class else member
+    if not in_class:
+        return member
+
+    semantics = BUILTIN_ORDERS[model].semantics if model else None
+    owner = Owner(name="C", line=1, member=Member(statement=Statement.CLASS))
+    return (semantics or FieldSemantics()).classify(owner, member)
 
 
 def _names(groups: frozenset[BuiltinGroup]) -> set[str]:

@@ -24,6 +24,13 @@ Here `Order(42, discount=5)` is valid. Moving `discount` above `_` would also al
 `Order(42, 5)` and change the constructor's public interface. The marker stays between
 the two fields even though it belongs to a different group.
 
+In an enum, an assignment with a value can declare a member even if annotated
+with `ClassVar`. The same applies to a function or nested class wrapped by
+`@enum.member`. For compatibility with Python 3.12, ordnung also keeps bare nested
+classes in their original position relative to enum members on every target.
+It recognizes literal strings and collections of names in `_ignore_`.
+It does not evaluate expressions to discover ignored names.
+
 ## Preserve an import-time dependency
 
 ```python
@@ -67,9 +74,13 @@ class Order:
 ```
 
 - Use `# noqa: ORD001` for a module member and `# noqa: ORD002` for a class member.
-  A bare `# noqa` also pins a member.
+  A bare `# noqa` also pins a member. One suppression protects a complete
+  overload group or property. `ORD004` checks whether removing a specific
+  suppression would change the resulting order, including where each member lands.
 - Use `# ordnung: off` and `# ordnung: on` on separate lines. Without `on` the block ends with the body.
-- Put `# ordnung: skip-file` on its own line to skip a file.
+- Put `# ordnung: skip-file` on its own line to skip a file. Inside a string
+  this is ordinary text. If parsing fails, ordnung falls back to checking the
+  lines as written so you can still skip an incomplete file.
 
 ## Comments and registration
 

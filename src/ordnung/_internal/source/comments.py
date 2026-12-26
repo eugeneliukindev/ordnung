@@ -27,22 +27,17 @@ def parse_pragma(comment: str) -> str | None:
 
 
 def skips_file(source: bytes) -> bool:
-    """Whether a line of a source is `# ordnung: skip-file` alone; read before parsing, so a broken file is skipped too."""
+    """Whether a line of a source is `# ordnung: skip-file` alone; fallback for broken files."""
     return any(found["word"].decode() == Pragma.SKIP_FILE for found in _PRAGMA_ALONE.finditer(source))
 
 
-def is_noqa(comment: str) -> bool:
-    """Whether a comment holds a noqa for ordnung: alone, or with a code of ordnung among its codes.
-
-    A noqa with the codes of other linters alone leaves the member to ordnung.
-    """
+def is_noqa(comment: str, *, explicit: bool = False) -> bool:
+    """A suppression with an ORD code, or a bare noqa when explicit codes are optional."""
     found = _NOQA.search(comment)
-    return found is not None and (found["codes"] is None or has_ordnung_code(comment))
-
-
-def has_ordnung_code(comment: str) -> bool:
-    """Whether a comment holds a noqa that names a code of ordnung among its codes, not a noqa alone."""
-    found = _NOQA.search(comment)
-    if found is None or found["codes"] is None:
+    if found is None:
         return False
-    return any(code.upper().startswith(CODE_PREFIX) for code in re.split(r"[,\s]+", found["codes"]))
+
+    codes = found["codes"]
+    if codes is None:
+        return not explicit
+    return any(code.upper().startswith(CODE_PREFIX) for code in re.split(r"[,\s]+", codes))

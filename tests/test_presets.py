@@ -17,7 +17,7 @@ from ordnung._internal.config.resolver import resolve
 from ordnung._internal.config.schema import Config, Preset
 from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS
 from ordnung._internal.domain.member import BuiltinOrder
-from ordnung._internal.domain.planner import GroupedMember
+from ordnung._internal.domain.order import GroupedMember
 from ordnung._internal.reorder import reorder
 
 EXAMPLES = Path(__file__).parent.parent / "docs" / "examples"

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.body import Barrier, BodyKind
 from ordnung._internal.domain.conditions import Calls, Is, Named, PassesModuleName
-from ordnung._internal.domain.groups import APP, IS_ENUM_MEMBER, IS_FIELD, LOGGER, InGroup
+from ordnung._internal.domain.groups import APP, IS_FIELD, LOGGER, InGroup
 from ordnung._internal.domain.member import Member, Statement
 
 if TYPE_CHECKING:
@@ -23,9 +23,8 @@ if TYPE_CHECKING:
 type SafetyRule = Callable[[Body], Iterable[Constraint]]
 
 # An annotation can affect a generated signature even when its display group is a class variable.
-_FIELD_ORDER = Is(Statement.ANNOTATION) | IS_FIELD | IS_ENUM_MEMBER
+_FIELD_ORDER = Is(Statement.ANNOTATION) | IS_FIELD
 _HEAD = Is(Statement.DOCSTRING) | Named("__future__")
-_ENUM_HOOKS = Named("_generate_next_value_", "_ignore_")
 _IMPORTS = Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK)
 # a logger is made by its name alone: the order of calls is nothing to it
 _CALLS_AT_IMPORT = Calls() & ~InGroup(LOGGER)
@@ -41,12 +40,13 @@ class Reason(Enum):
     SHADOWS = "it binds a name read above it, which would then mean it"
     BARRIER = "nothing passes a barrier"
 
-    FIELD_ORDER = "annotations, fields and enum members keep their relative order"
+    FIELD_ORDER = "annotations and fields keep their relative order"
     IMPORT_ORDER = "imports keep their order"
     REGISTRATION_ORDER = "what a decorator may register keeps its order"
     SUBCLASS_ORDER = "the classes a base class registers keep their order"
     CALL_ORDER = "what runs code at import, a call or an import, keeps its order"
     OWN_MODULE = "a call given `__name__` may import its own module: it stays below what is above it"
+    ENUM_ORDER = "enum members keep their declaration order"
     ENUM_HOOKS = "`_generate_next_value_` and `_ignore_` go before the members of their Enum"
 
 
@@ -83,7 +83,6 @@ def safety_rules(kind: BodyKind, *, registers: Condition, registering_bases: Con
     return (
         *rules,
         partial(keeps_order_among, _FIELD_ORDER, Reason.FIELD_ORDER),
-        partial(enum_hooks_first, IS_ENUM_MEMBER),
     )
 
 
@@ -111,9 +110,10 @@ def barriers(body: Body) -> Iterator[Constraint]:
     """A barrier keeps its place: every part between two barriers stays between them."""
     stays = [index for index, part in enumerate(body.parts) if isinstance(part.content, Barrier)]
 
-    for barrier in stays:
-        previous = max((other for other in stays if other < barrier), default=-1)
-        following = min((other for other in stays if other > barrier), default=len(body.parts))
+    boundaries = [-1, *stays, len(body.parts)]
+    for position, barrier in enumerate(stays):
+        previous = boundaries[position]
+        following = boundaries[position + 2]
         yield from (Constraint(index, barrier, Reason.BARRIER) for index in range(previous + 1, barrier))
 
         # up to the next barrier, or the end of the body
@@ -153,17 +153,14 @@ def never_moves_up(members: Condition, reason: Reason, body: Body) -> Iterator[C
             yield from (Constraint(earlier, index, reason) for earlier in range(index))
 
 
-def enum_hooks_first(members: Condition, body: Body) -> Iterator[Constraint]:
-    """What an Enum reads as it makes its members, of `members`, goes before each member below it.
-
-    `auto()` calls `_generate_next_value_` by no name, and `_ignore_` set after a name it lists is an error.
-    """
+def keep_before(first: Condition, following: Condition, reason: Reason, body: Body) -> Iterator[Constraint]:
+    """Keep earlier declarations before later matches, even for implicit dependencies."""
     for index, part in enumerate(body.parts):
-        if _fits(_ENUM_HOOKS, part):
+        if _fits(first, part):
             yield from (
-                Constraint(index, later, Reason.ENUM_HOOKS)
+                Constraint(index, later, reason)
                 for later, other in enumerate(body.parts)
-                if later > index and _fits(members, other)
+                if later > index and _fits(following, other)
             )
 
 

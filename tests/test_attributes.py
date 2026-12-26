@@ -69,15 +69,51 @@ if TYPE_CHECKING:
             id="annotated-attrs",
         ),
         pytest.param(
+            "from attrs import define as model\n@other(auto_attribs=False)\n@model\nclass Record:\n    size: int\n",
+            {"size": "field"},
+            id="ignore-unrelated-attrs-option",
+        ),
+        pytest.param(
+            "from attr import s as model\n@model\n@other(auto_attribs=True)\nclass Record:\n    size: int\n",
+            {"size": "class-variable"},
+            id="ignore-unrelated-attr-option",
+        ),
+        pytest.param(
             "from enum import Enum, nonmember\nclass Record(Enum):\n"
             "    RED = 1\n    BLUE = 2\n    ALIAS = RED\n    other = nonmember(3)\n",
             {"RED": "enum-member", "BLUE": "enum-member", "ALIAS": "enum-member", "other": "*"},
             id="enum-values-and-aliases",
         ),
         pytest.param(
+            "from enum import Enum, member as register, nonmember\nclass Record(Enum):\n"
+            "    _ignore_ = ['temp']\n    temp = 1\n    __cache = 2\n"
+            "    @register\n    def action(): ...\n    @register\n    class Nested: ...\n"
+            "    @nonmember\n    @register\n    def skipped(): ...\n",
+            {
+                "_ignore_": "name:_ignore_",
+                "temp": "*",
+                "__cache": "*",
+                "action": "enum-member",
+                "Nested": "enum-member",
+                "skipped": "*",
+            },
+            id="enum-decorators-and-exclusions",
+        ),
+        pytest.param(
+            "from enum import Enum\nclass Record(Enum):\n"
+            "    _ignore_: str = 'first, second'\n    first = 1\n    second = 2\n    RED = 3\n",
+            {"_ignore_": "name:_ignore_", "first": "*", "second": "*", "RED": "enum-member"},
+            id="enum-annotated-ignore",
+        ),
+        pytest.param(
+            "from enum import Enum\nclass Record(Enum):\n    _ignore_ = names()\n    RED = 3\n",
+            {"_ignore_": "name:_ignore_", "RED": "enum-member"},
+            id="enum-dynamic-ignore",
+        ),
+        pytest.param(
             "from django.db import models\nclass Record(models.Model):\n"
-            "    enabled = True\n    owner = models.ForeignKey(User, on_delete=models.CASCADE)\n",
-            {"enabled": "attribute", "owner": "field"},
+            "    enabled = True\n    factory = models.CharField\n    owner = models.ForeignKey(User, on_delete=models.CASCADE)\n",
+            {"enabled": "attribute", "factory": "attribute", "owner": "field"},
             id="django-factory",
         ),
     ],

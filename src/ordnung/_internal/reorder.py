@@ -7,7 +7,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Self
 
 from ordnung._internal.domain.planner import Planner
-from ordnung._internal.source.comments import Pragma, has_ordnung_code, parse_pragma
+from ordnung._internal.source.comments import Pragma, is_noqa, parse_pragma
 from ordnung._internal.source.file import SourceFile
 
 if TYPE_CHECKING:
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.order import ClassOrderSelector, Order
-    from ordnung._internal.domain.planner import Move, Placement, Plan
+    from ordnung._internal.domain.plan import Move, Placement, Plan
     from ordnung._internal.source.file import TargetVersion
     from ordnung._internal.source.parts import SectionComments
 
@@ -86,15 +86,6 @@ def reorder(source: bytes, settings: Settings) -> ReorderResult:
     Raises `SourceError` for a source `ast` cannot read, and `UnexpectedChangeError` when a bug of ordnung changed more
     than the order of the members.
     """
-    source_file, plans = _plan_source(source, settings)
-    output = source_file.write(plans)
-
-    issues = [*_unknown_pragmas(source_file), *_noqas_keeping_nothing(source_file, plans, settings)]
-    return ReorderResult.from_plans(output, plans, comment_issues=sorted(issues, key=lambda found: found.line))
-
-
-def _plan_source(source: bytes, settings: Settings) -> tuple[SourceFile, list[Plan]]:
-    """A source read, and the plan of each of its bodies."""
     source_file = SourceFile.read(
         source,
         section_comments=settings.section_comments,
@@ -108,7 +99,11 @@ def _plan_source(source: bytes, settings: Settings) -> tuple[SourceFile, list[Pl
         registers=settings.registers,
         registering_bases=settings.registering_bases,
     )
-    return source_file, [planner.plan(body) for body in source_file.bodies]
+    plans = [planner.plan(body) for body in source_file.bodies]
+    output = source_file.write(plans)
+
+    issues = [*_unknown_pragmas(source_file), *_unused_noqas(source_file, plans, planner)]
+    return ReorderResult.from_plans(output, plans, comment_issues=sorted(issues, key=lambda found: found.line))
 
 
 def _unknown_pragmas(source_file: SourceFile) -> Iterator[CommentIssue]:
@@ -121,23 +116,17 @@ def _unknown_pragmas(source_file: SourceFile) -> Iterator[CommentIssue]:
             )
 
 
-def _noqas_keeping_nothing(
-    source_file: SourceFile,
-    plans: Sequence[Plan],
-    settings: Settings,
-) -> Iterator[CommentIssue]:
-    """Each noqa naming a code of ordnung that keeps nothing: without it, the same members would move."""
-    moves = _moves_of(plans)
-    for comment in source_file.comments:
-        if not has_ordnung_code(comment.text):
-            continue
+def _unused_noqas(source_file: SourceFile, plans: Sequence[Plan], planner: Planner) -> Iterator[CommentIssue]:
+    """Compare final positions, since the same member can move to two different places."""
+    unused = {comment.line: comment for comment in source_file.comments if is_noqa(comment.text, explicit=True)}
+    if not unused:
+        return
 
-        _, plans_without = _plan_source(source_file.without(comment), settings)
-        if _moves_of(plans_without) == moves:
-            yield CommentIssue(
-                kind=CommentIssueKind.NOQA_KEEPS_NOTHING, line=comment.line, column=comment.column, text=comment.text
-            )
+    for line, index, body in source_file.without_noqa(set(unused)):
+        if planner.plan(body).permutation != plans[index].permutation:
+            unused.pop(line)
 
-
-def _moves_of(plans: Sequence[Plan]) -> set[tuple[int, int, str]]:
-    return {(move.line, move.column, move.member.name) for plan in plans for move in plan.moves}
+    for comment in unused.values():
+        yield CommentIssue(
+            kind=CommentIssueKind.NOQA_KEEPS_NOTHING, line=comment.line, column=comment.column, text=comment.text
+        )

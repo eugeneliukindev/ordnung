@@ -47,7 +47,7 @@ models.py
   class Profile (order dataclass)
     13  attribute       name
     14  attribute       age
-    15  class-variable  count        kept after attribute `age` at line 14: annotations, fields and enum members keep their relative order
+    15  class-variable  count        kept after attribute `age` at line 14: annotations and fields keep their relative order
 ```
 
 Read the report in source order. The number on the left is the line in the file.

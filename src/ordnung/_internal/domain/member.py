@@ -29,13 +29,14 @@ class BuiltinOrder(StrEnum):
     UNITTEST = "unittest"
 
 
-class AttributeKind(StrEnum):
-    """What the declaration represents in the enclosing class."""
+class MemberRole(StrEnum):
+    """What a declaration represents, independently of how it was written."""
 
     ATTRIBUTE = "attribute"
     CLASS_VARIABLE = "class-variable"
     FIELD = "field"
     ENUM_MEMBER = "enum-member"
+    ENUM_IGNORED = "enum-ignored"
 
 
 class Statement(Enum):
@@ -75,6 +76,11 @@ class Annotation:
     qualified_type: str = ""
     postponed_string: bool = False
 
+    @property
+    def is_class_var(self) -> bool:
+        """Whether the type under any Annotated wrappers is ClassVar."""
+        return self.qualified_type in {"typing.ClassVar", "typing_extensions.ClassVar"}
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Member:
@@ -88,7 +94,7 @@ class Member:
     # an import is named by its module, a docstring by nothing
     name: str = ""
 
-    decorators: frozenset[str] = frozenset()
+    decorators: tuple[str, ...] = ()
     bases: frozenset[str] = frozenset()
     metaclass: str = ""
 
@@ -102,11 +108,10 @@ class Member:
     calls: bool = False
     # the value passes `__name__` to a call, which may import the module itself
     passes_module_name: bool = False
-    attribute: AttributeKind = AttributeKind.ATTRIBUTE
+    role: MemberRole | None = None
     has_default: bool = False
     # Known local ancestors, separate from direct bases used by user filters.
     ancestors: frozenset[str] = frozenset()
-    auto_attribs: bool | None = None
 
     @property
     def visibility(self) -> Visibility:

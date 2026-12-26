@@ -34,7 +34,7 @@ class FileState:
         """The state of a file by its source and the settings it is read by, written out as bytes."""
         # Invalidate old classifications even when the user supplies a complete custom order.
         return cls(
-            root=root, path=path, digest=hashlib.sha256(b"\0".join((b"attributes-v3", settings, source))).hexdigest()
+            root=root, path=path, digest=hashlib.sha256(b"\0".join((b"semantics-v4", settings, source))).hexdigest()
         )
 
 

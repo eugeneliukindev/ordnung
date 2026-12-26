@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, override
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from ordnung._internal.domain.member import AttributeKind, Member, Statement, Visibility
+    from ordnung._internal.domain.member import Member, MemberRole, Statement, Visibility
 
 
 class Condition(ABC):
@@ -135,17 +135,17 @@ class RefersToMember(Condition):
         return member.refers_to_member
 
 
-class AttributeIs(Condition):
-    """Match the role of an attribute within its class."""
+class RoleIs(Condition):
+    """Match a declaration by its role in the enclosing class."""
 
     __slots__ = ("_kind",)
 
-    def __init__(self, kind: AttributeKind) -> None:
+    def __init__(self, kind: MemberRole) -> None:
         self._kind = kind
 
     @override
     def matches(self, member: Member) -> bool:
-        return member.attribute is self._kind
+        return member.role is self._kind
 
 
 class _Glob(Condition):
