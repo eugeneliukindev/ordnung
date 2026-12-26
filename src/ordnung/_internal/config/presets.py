@@ -5,14 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ordnung._internal.config.integrations import DATA_ORDER
 from ordnung._internal.config.schema import (
     ClassConfig,
-    GroupConfig,
     OrderConfig,
     Preset,
 )
-from ordnung._internal.domain.member import BuiltinOrder
+from ordnung._internal.integrations import DATA_ORDER, BuiltinOrder
+from ordnung._internal.layout import GroupConfig
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

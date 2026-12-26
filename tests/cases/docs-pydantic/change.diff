@@ -1,0 +1,19 @@
+--- inputs.py
++++ inputs.py
+@@ -2,9 +2,6 @@
+
+
+ class Line(BaseModel):
+-    def total(self):
+-        return self.price * self.quantity
+-
+     price: int
+     quantity: int
+
+@@ -14,3 +11,6 @@
+         if value < 1:
+             raise ValueError("Invalid quantity")
+         return value
++
++    def total(self):
++        return self.price * self.quantity

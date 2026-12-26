@@ -7,14 +7,15 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.groups import BuiltinGroup, classify
-from ordnung._internal.domain.member import Visibility
-from ordnung._internal.domain.roles import ClassSemantics, FieldSemantics
+from ordnung._internal.domain.semantics import ClassSemantics, FieldSemantics
+from ordnung._internal.ir.member import Visibility
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.member import Member, PlainAssignments
+    from ordnung._internal.domain.semantics import PlainAssignments
+    from ordnung._internal.ir.member import Member
 
 
 type Entry = BuiltinGroup | UserGroup | AnyPrivate | Rest

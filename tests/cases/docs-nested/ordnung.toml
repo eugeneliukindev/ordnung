@@ -1,0 +1,7 @@
+[class]
+order = [
+    "docstring",
+    "attribute",
+    { group = "property", order = ["*", "private-property", "mangled-property"], sort = "name" },
+    "...",
+]

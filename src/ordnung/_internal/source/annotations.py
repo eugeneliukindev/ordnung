@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.member import Annotation
+from ordnung._internal.ir.member import Annotation
 
 if TYPE_CHECKING:
     from collections.abc import Callable

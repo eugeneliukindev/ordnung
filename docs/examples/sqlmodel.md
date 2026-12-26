@@ -1,12 +1,83 @@
 # SQLModel
 
-The `sqlmodel` order shares Pydantic's hooks and adds `relationship` for `Relationship()`.
-Look for the difference between `number` and `lines` in the output.
+Place SQLModel relationships after data fields and before Pydantic hooks.
 
-Save the Python example as `records.py`. Run `ordnung groups records.py` and look for
-`class OrderRecord (order sqlmodel)`.
+[Added in 0.6](../help/changelog.md#06){ .availability } **Enabled by default**
 
-```python
+## Detection
+
+A base of `sqlmodel.SQLModel` or `sqlmodel.main.SQLModel` selects this order.
+The `table=True` argument is optional.
+
+## Configuration
+
+The `ordnung` preset already includes `"sqlmodel"`. If you set `class.builtin` yourself,
+keep `"..."` to inherit the defaults or list `"sqlmodel"` explicitly.
+
+## Default order
+
+Use `class.orders.sqlmodel.order` to change this sequence.
+
+```toml title="Default order"
+order = [
+    "docstring", "name:model_config", "constant", "class-variable", "field",
+    "relationship", "private-attribute", "name:model_post_init", "validator",
+    "serializer", "computed-field", "classmethod", "staticmethod", "abstract-method",
+    "property", "method", "dunder-method", "*",
+]
+```
+
+## Groups
+
+<div class="reference-lookup" markdown>
+
+| Group or selector | Matches | Example |
+| --- | --- | --- |
+| `field` | Public model annotation | `price: int` |
+| `relationship` | SQLModel relationship expression | `lines: list[Line] = Relationship()` |
+| `validator` | Pydantic field or model validator | `@field_validator("price")` |
+| `serializer` | Pydantic field or model serializer | `@model_serializer` |
+| `computed-field` | Pydantic computed field | `@computed_field` |
+
+</div>
+
+## Formatting example
+
+The primary key stays above the other fields. All three move above the calculation.
+
+=== "Before"
+
+    <!-- fmt:off -->
+    ```python { .copy title="records.py" }
+    --8<-- "docs-sqlmodel/input.py"
+    ```
+    <!-- fmt:on -->
+
+=== "After"
+
+    <!-- fmt:off -->
+    ```python title="records.py" hl_lines="5 6 7"
+    --8<-- "docs-sqlmodel/expected.py"
+    ```
+    <!-- fmt:on -->
+
+=== "Diff"
+
+    ```diff title="ordnung format --diff records.py"
+    --8<-- "docs-sqlmodel/change.diff"
+    ```
+
+Copy **Before** to `records.py` and preview the change.
+
+```sh { .copy }
+ordnung format --diff records.py
+```
+
+## Complete annotated example
+
+Save this example as `records.py`. The comments show the group selected for each declaration.
+
+```python { .copy }
 from abc import abstractmethod
 from typing import ClassVar
 
@@ -61,4 +132,20 @@ class OrderRecord(SQLModel):  # class - uses the sqlmodel order
     class Options: ...  # * - other declarations go last
 ```
 
-See the [matching rules](../advanced/orders.md#choose-integrations) or [compare all examples](index.md).
+```sh { .copy }
+ordnung groups records.py
+```
+
+Look for `order sqlmodel` on the class line. The report lists declarations in source order.
+
+## Limitations
+
+SQLModel shares [Pydantic's hooks](pydantic.md#groups). Use `sqlmodel.Relationship` for the
+SQLModel-specific match. The lowercase SQLAlchemy `relationship` has a separate
+[SQLAlchemy order](sqlalchemy.md#groups). Annotated declarations retain their relative order.
+
+## Related settings
+
+- [`class.builtin`](../reference/configuration.md#builtin) controls automatic selection.
+- [`class.orders.sqlmodel`](../reference/configuration.md#named-orders) customizes this layout.
+- [`class.rules`](../advanced/orders.md#choose-integrations) selects it for other classes.

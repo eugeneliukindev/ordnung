@@ -12,6 +12,7 @@ from click.testing import CliRunner, Result
 from ordnung import __version__
 from ordnung._internal.cli.commands import commands, main
 from ordnung._internal.reorder import reorder
+from tests.docs import read_page
 
 if TYPE_CHECKING:
     from ordnung._internal.reorder import ReorderResult, Settings
@@ -593,21 +594,60 @@ def test_groups_tell_group_of_user_named_barrier_from_barrier(project: Path) -> 
     assert "kept after barrier `make_settings` at line 4: it is needed at import" in result.stdout
 
 
-def test_first_steps_match_the_cli(project: Path) -> None:
-    page = Path(__file__).resolve().parents[1] / "docs" / "tutorial" / "first-steps.md"
-    before, after = (block.split("```", 1)[0] for block in page.read_text().split("```python\n")[1:])
-    source = project / "orders.py"
+@pytest.mark.parametrize(
+    "example",
+    [
+        pytest.param(path.parent, id=path.parent.name)
+        for path in sorted((Path(__file__).parent / "cases").glob("docs-*/input.py"))
+    ],
+)
+def test_documented_diff(project: Path, example: Path) -> None:
+    before = (example / "input.py").read_text()
+    expected_diff = (example / "change.diff").read_text().splitlines()
+    filename = expected_diff[0].removeprefix("--- ")
+    source = project / filename
+    source.parent.mkdir(exist_ok=True)
     source.write_text(before)
+    config = example / "ordnung.toml"
+    if config.exists():
+        (project / "ordnung.toml").write_text(config.read_text())
 
-    preview = _run("check", "--diff", "orders.py")
+    preview = _run("format", "--diff", "--quiet", filename)
     unchanged = source.read_text()
-    applied = _run("format", "orders.py")
-    checked = _run("check", "orders.py")
+    applied = _run("format", filename)
+    checked = _run("check", filename)
 
     assert preview.exit_code == 1
+    assert [line.rstrip() for line in preview.stdout.splitlines()] == expected_diff
     assert unchanged == before
     assert applied.exit_code == checked.exit_code == 0
-    assert source.read_text() == after
+    assert source.read_text() == (example / "expected.py").read_text()
+
+
+@pytest.mark.parametrize(
+    ("page", "filename"),
+    [
+        pytest.param("tutorial/first-steps.md", "orders.py", id="first-steps"),
+        pytest.param("reference/cli.md", "models.py", id="class-variables"),
+        pytest.param("advanced/orders.md", "states.py", id="overlapping-orders"),
+    ],
+)
+def test_documented_groups_report(project: Path, page: str, filename: str) -> None:
+    document = read_page(Path(__file__).resolve().parents[1] / "docs" / page)
+    example, report = document.split("```text\n", 1)
+    if '--8<-- "docs-first/input.py"' in example:
+        source = (Path(__file__).parent / "cases" / "docs-first" / "input.py").read_text()
+    else:
+        source = example.rsplit("```python\n", 1)[1].split("```", 1)[0]
+    (project / filename).write_text(source)
+    if "```toml\n" in example:
+        config = example.rsplit("```toml\n", 1)[1].split("```", 1)[0]
+        (project / "ordnung.toml").write_text(config)
+
+    result = _run("groups", filename)
+
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout == report.split("```", 1)[0]
 
 
 def test_groups_name_order_of_class(project: Path) -> None:

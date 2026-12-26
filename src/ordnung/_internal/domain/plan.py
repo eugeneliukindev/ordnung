@@ -7,15 +7,15 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.body import Barrier
 from ordnung._internal.domain.order import RankedMember
+from ordnung._internal.ir.body import Barrier
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ordnung._internal.domain.body import Body, BodyKind, Owner
     from ordnung._internal.domain.order import GroupedMember
     from ordnung._internal.domain.rules import Constraint, Reason
+    from ordnung._internal.ir.body import Body, BodyKind, Owner
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -9,12 +9,13 @@ from __future__ import annotations
 import fnmatch
 import re
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
-    from ordnung._internal.domain.member import Member, MemberRole, Statement, Visibility
+    from ordnung._internal.ir.member import Member, MemberRole, Statement, Visibility
 
 
 class Condition(ABC):
@@ -36,14 +37,56 @@ class Condition(ABC):
         return _Not(self)
 
 
-class Anything(Condition):
-    """Every member: the condition of no filter, such as the `match` of an order of all classes."""
-
-    __slots__ = ()
+@dataclass(frozen=True, slots=True)
+class _Predicate(Condition):
+    test: Callable[[Member], bool]
 
     @override
     def matches(self, member: Member) -> bool:
-        return True
+        return self.test(member)
+
+
+def _anything(_member: Member) -> bool:
+    return True
+
+
+# Module-level functions keep compiled filters picklable for worker processes.
+ANYTHING = _Predicate(_anything)
+
+
+def _uppercase(member: Member) -> bool:
+    return member.name.strip("_").isupper()
+
+
+UPPERCASE = _Predicate(_uppercase)
+
+
+def _passes_module_name(member: Member) -> bool:
+    return member.passes_module_name
+
+
+PASSES_MODULE_NAME = _Predicate(_passes_module_name)
+
+
+def _calls(member: Member) -> bool:
+    return member.calls
+
+
+CALLS = _Predicate(_calls)
+
+
+def _is_async(member: Member) -> bool:
+    return member.is_async
+
+
+IS_ASYNC = _Predicate(_is_async)
+
+
+def _refers_to_member(member: Member) -> bool:
+    return member.refers_to_member
+
+
+REFERS_TO_MEMBER = _Predicate(_refers_to_member)
 
 
 class Is(Condition):
@@ -72,16 +115,6 @@ class Visible(Condition):
         return member.visibility in self._visibilities
 
 
-class UpperCase(Condition):
-    """The name is in upper case, as a constant's is, its underscores aside."""
-
-    __slots__ = ()
-
-    @override
-    def matches(self, member: Member) -> bool:
-        return member.name.strip("_").isupper()
-
-
 class DecoratedOutside(Condition):
     """A decorator of the member matches none of the patterns."""
 
@@ -95,57 +128,15 @@ class DecoratedOutside(Condition):
         return any(self._patterns.match(decorator) is None for decorator in member.decorators)
 
 
-class PassesModuleName(Condition):
-    """What the member is assigned passes `__name__` to a call."""
-
-    __slots__ = ()
-
-    @override
-    def matches(self, member: Member) -> bool:
-        return member.passes_module_name
-
-
-class Calls(Condition):
-    """What the member is assigned calls something as the module is imported."""
-
-    __slots__ = ()
-
-    @override
-    def matches(self, member: Member) -> bool:
-        return member.calls
-
-
-class IsAsync(Condition):
-    """The member is an async function."""
-
-    __slots__ = ()
-
-    @override
-    def matches(self, member: Member) -> bool:
-        return member.is_async
-
-
-class RefersToMember(Condition):
-    """The member is another member of its body under a second name, such as `__radd__ = __add__`."""
-
-    __slots__ = ()
-
-    @override
-    def matches(self, member: Member) -> bool:
-        return member.refers_to_member
-
-
+@dataclass(frozen=True, slots=True)
 class RoleIs(Condition):
     """Match a declaration by its role in the enclosing class."""
 
-    __slots__ = ("_kind",)
-
-    def __init__(self, kind: MemberRole) -> None:
-        self._kind = kind
+    role: MemberRole
 
     @override
     def matches(self, member: Member) -> bool:
-        return member.role is self._kind
+        return member.role is self.role
 
 
 class _Glob(Condition):
@@ -225,39 +216,33 @@ class Assigned(_Glob):
         return (member.value,)
 
 
+@dataclass(frozen=True, slots=True)
 class _AllOf(Condition):
-    __slots__ = ("_first", "_second")
-
-    def __init__(self, first: Condition, second: Condition) -> None:
-        self._first = first
-        self._second = second
+    first: Condition
+    second: Condition
 
     @override
     def matches(self, member: Member) -> bool:
-        return self._first.matches(member) and self._second.matches(member)
+        return self.first.matches(member) and self.second.matches(member)
 
 
+@dataclass(frozen=True, slots=True)
 class _AnyOf(Condition):
-    __slots__ = ("_first", "_second")
-
-    def __init__(self, first: Condition, second: Condition) -> None:
-        self._first = first
-        self._second = second
+    first: Condition
+    second: Condition
 
     @override
     def matches(self, member: Member) -> bool:
-        return self._first.matches(member) or self._second.matches(member)
+        return self.first.matches(member) or self.second.matches(member)
 
 
+@dataclass(frozen=True, slots=True)
 class _Not(Condition):
-    __slots__ = ("_condition",)
-
-    def __init__(self, condition: Condition) -> None:
-        self._condition = condition
+    condition: Condition
 
     @override
     def matches(self, member: Member) -> bool:
-        return not self._condition.matches(member)
+        return not self.condition.matches(member)
 
 
 def _compiled(patterns: tuple[str, ...]) -> re.Pattern[str]:

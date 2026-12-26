@@ -7,7 +7,7 @@ import tokenize
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, assert_never
 
-from ordnung._internal.domain.body import BodyKind
+from ordnung._internal.ir.body import BodyKind
 from ordnung._internal.reorder import CommentIssueKind
 from ordnung._internal.source.comments import parse_pragma
 

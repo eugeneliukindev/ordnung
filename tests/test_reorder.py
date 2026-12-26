@@ -11,9 +11,9 @@ from ordnung._internal.config.compiler import compile_settings
 from ordnung._internal.config.loader import read_config_file
 from ordnung._internal.config.resolver import resolve
 from ordnung._internal.config.schema import Config
-from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.order import GroupedMember, Sort
 from ordnung._internal.domain.plan import Move
+from ordnung._internal.ir.body import BodyKind
 from ordnung._internal.reorder import reorder
 from ordnung._internal.source.file import SourceError
 
@@ -21,6 +21,24 @@ if TYPE_CHECKING:
     from ordnung._internal.reorder import Settings
 
 CASES = [pytest.param(path, id=path.name) for path in sorted((Path(__file__).parent / "cases").iterdir())]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(path.parent, id=path.parent.name)
+        for path in sorted((Path(__file__).parent / "cases").glob("docs-*/ordnung.toml"))
+    ],
+)
+def test_documented_configuration_is_what_changes_the_example(case: Path) -> None:
+    source = (case / "input.py").read_bytes()
+    defaults = compile_settings(resolve(Config()))
+
+    original = reorder(source, defaults)
+    configured = reorder(source, _settings(case))
+
+    assert original.output == source
+    assert configured.output != source
 
 
 @pytest.mark.parametrize("case", CASES)

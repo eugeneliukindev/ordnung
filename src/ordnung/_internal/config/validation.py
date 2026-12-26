@@ -9,18 +9,19 @@ from ordnung._internal.config.schema import (
     PRESET_ORDER,
     REST,
     ClassConfig,
-    GroupConfig,
     OrderConfig,
     names_in,
 )
-from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.groups import builtin_groups_by_name
 from ordnung._internal.domain.order import ANY_PRIVATE, Sort
+from ordnung._internal.ir.body import BodyKind
+from ordnung._internal.layout import GroupConfig
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ordnung._internal.config.schema import ClassOrderConfig, Config, MatchConfig
+    from ordnung._internal.config.schema import ClassOrderConfig, Config
+    from ordnung._internal.layout import MatchConfig
 
 
 _FIELD = "field"

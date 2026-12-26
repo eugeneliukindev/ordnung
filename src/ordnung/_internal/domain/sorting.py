@@ -7,9 +7,9 @@ from collections import defaultdict
 from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.body import Barrier
 from ordnung._internal.domain.order import RankedMember, Sort
 from ordnung._internal.domain.rules import Reason
+from ordnung._internal.ir.body import Barrier
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence

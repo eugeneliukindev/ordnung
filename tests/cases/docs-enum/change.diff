@@ -1,0 +1,12 @@
+--- states.py
++++ states.py
+@@ -3,8 +3,7 @@
+
+ class Status(Enum):
+     OPEN = 1
++    CLOSED = 2
+
+     def label(self):
+         return self.name.lower()
+-
+-    CLOSED = 2

@@ -1,0 +1,15 @@
+--- test_orders.py
++++ test_orders.py
+@@ -2,9 +2,9 @@
+
+
+ class OrderCase(TestCase):
+-    def test_total(self):
+-        self.assertEqual(self.price * self.quantity, 12)
+-
+     def setUp(self):
+         self.price = 4
+         self.quantity = 3
++
++    def test_total(self):
++        self.assertEqual(self.price * self.quantity, 12)

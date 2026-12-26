@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING
 import msgspec
 
 from ordnung._internal.adapters.formatters import FormatterName
-from ordnung._internal.domain.member import PlainAssignments, Visibility
 from ordnung._internal.domain.order import Sort
+from ordnung._internal.domain.semantics import PlainAssignments
+from ordnung._internal.layout import GroupConfig, MatchConfig
 from ordnung._internal.source.file import TargetVersion
 from ordnung._internal.source.parts import SectionComments
 
@@ -95,27 +96,6 @@ class _Config(msgspec.Struct, frozen=True, forbid_unknown_fields=True, rename="k
     """Accept kebab-case TOML keys and reject unknown settings."""
 
 
-class GroupConfig(_Config, frozen=True, omit_defaults=True):
-    """Members must match every filter. Within one filter, any listed value can match.
-
-    `kind` names built-in groups, each with the groups below it; `name`, `decorator`, `base`, `metaclass`,
-    `annotation` and `value` are globs of full names.
-    """
-
-    kind: tuple[str, ...] = ()
-    name: tuple[str, ...] = ()
-    visibility: tuple[Visibility, ...] = ()
-    decorator: tuple[str, ...] = ()
-    base: tuple[str, ...] = ()
-    metaclass: tuple[str, ...] = ()
-    annotation: tuple[str, ...] = ()
-    value: tuple[str, ...] = ()
-    is_async: bool | None = msgspec.field(default=None, name="async")
-
-    # the sort of the settings when not set
-    sort: Sort | None = None
-
-
 class NestedOrderConfig(_Config, frozen=True, omit_defaults=True):
     """The groups below a built-in group, in its entry in an `order`: `*` inside stands for the group itself."""
 
@@ -131,19 +111,6 @@ class OrderConfig(_Config, frozen=True, omit_defaults=True):
     # `None`: that of the preset
     order: tuple[str | NestedOrderConfig, ...] | None = None
     groups: dict[str, GroupConfig] = msgspec.field(default_factory=dict[str, GroupConfig])
-
-
-class MatchConfig(_Config, frozen=True, omit_defaults=True):
-    """Select classes that satisfy every specified filter.
-
-    `kind` names built-in groups of a module, such as `enum` or `dataclass`.
-    """
-
-    kind: tuple[str, ...] = ()
-    name: tuple[str, ...] = ()
-    base: tuple[str, ...] = ()
-    decorator: tuple[str, ...] = ()
-    metaclass: tuple[str, ...] = ()
 
 
 class ClassOrderConfig(OrderConfig, frozen=True, omit_defaults=True):

@@ -149,12 +149,12 @@ allowed-domain-names = ["value", "content"]
 
 per-file-ignores = [
     "*/__init__.py: WPS412",
+    "src/ordnung/_internal/integrations/__init__.py: WPS201, WPS412",  # register each integration explicitly
     # a condition for each fact of a member, the words the tables of the groups are written in
     "src/ordnung/_internal/domain/conditions.py: WPS202",
     "src/ordnung/_internal/domain/groups.py: WPS235",
     "src/ordnung/_internal/domain/rules.py: WPS201, WPS202",  # a rule for each thing that keeps a part above another
     "src/ordnung/_internal/source/members.py: WPS202",  # a function for each kind of statement
-    "src/ordnung/_internal/domain/planner.py: WPS201, WPS202",  # the plan and the sort it rests on
     "src/ordnung/_internal/source/file.py: WPS201, WPS202",  # the reader and the writer of a file
     "src/ordnung/_internal/source/statements.py: WPS201, WPS202",  # each fact of a statement the reading takes
     "src/ordnung/_internal/cli/commands.py: WPS201, WPS202, WPS235",  # the commands, and all they print
@@ -177,6 +177,7 @@ per-file-ignores = [
 [tool.importlinter]
 root_package = "ordnung"
 exclude_type_checking_imports = true
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Keep the ordering engine independent of CLI, LSP and configuration"
@@ -186,10 +187,17 @@ layers = [
     "ordnung._internal.lsp",
     "ordnung._internal.run | ordnung._internal.diagnostics",
     "ordnung._internal.config",
-    "ordnung._internal.reorder | ordnung._internal.adapters",
-    "ordnung._internal.source",
+    "ordnung._internal.integrations | ordnung._internal.reorder | ordnung._internal.adapters",
+    "ordnung._internal.layout | ordnung._internal.source",
     "ordnung._internal.domain",
+    "ordnung._internal.ir",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Keep Python syntax trees in the source reader"
+type = "forbidden"
+source_modules = ["ordnung._internal.ir", "ordnung._internal.domain", "ordnung._internal.integrations"]
+forbidden_modules = ["ast", "tokenize", "ordnung._internal.source"]
 
 [[tool.importlinter.contracts]]
 name = "Keep configuration parsing and inheritance out of the compiler"
@@ -199,7 +207,6 @@ layers = [
     "ordnung._internal.config.resolver",
     "ordnung._internal.config.compiler",
     "ordnung._internal.config.validation | ordnung._internal.config.presets",
-    "ordnung._internal.config.integrations",
     "ordnung._internal.config.schema",
 ]
 

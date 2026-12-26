@@ -1,0 +1,14 @@
+--- tests/test_orders.py
++++ tests/test_orders.py
+@@ -3,8 +3,8 @@
+
+
+ class TestOrder:
++    def setup_method(self):
++        self.order = Order(number=1, price=20, quantity=3)
++
+     def test_submit(self):
+         assert OrderService().submit(self.order) == 60
+-
+-    def setup_method(self):
+-        self.order = Order(number=1, price=20, quantity=3)

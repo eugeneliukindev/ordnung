@@ -12,7 +12,7 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Self, override
 
-from ordnung._internal.domain.body import Barrier, Body, Owner, Part
+from ordnung._internal.ir.body import Barrier, Body, Owner, Part
 from ordnung._internal.source.comments import Pragma, parse_pragma, skips_file
 from ordnung._internal.source.dependencies import PartReads
 from ordnung._internal.source.lines import SourceLines

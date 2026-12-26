@@ -1,14 +1,79 @@
 # Enum
 
-The `ordnung` preset recognizes `Status` by its `Enum` base. The `_ignore_` setting comes
-before the members. Uppercase names such as `OPEN` use `enum-member` here.
-Aliases such as `PENDING = OPEN` also belong to `enum-member`. A value wrapped in `enum.nonmember()`
-falls through to `*` in this order. Members keep their declaration order.
+Keep enum values together while preserving the order in which Python creates them.
 
-Save the Python example as `states.py`. Run `ordnung groups states.py` and look for
-`class Status (order enum)`.
+[Changed in 0.6](../advanced/migration.md#review-automatic-matches){ .availability } **Enabled by default**
 
-```python
+## Detection
+
+The module kind `enum` selects this order. It covers bases matching `enum.*Enum` or
+`enum.*Flag`, including `Enum`, `IntEnum`, `StrEnum`, `Flag` and `IntFlag`.
+
+## Configuration
+
+The `ordnung` preset already includes `"enum"`. If you set `class.builtin` yourself,
+keep `"..."` to inherit the defaults or list `"enum"` explicitly.
+
+## Default order
+
+Use `class.orders.enum.order` to change this sequence.
+
+```toml title="Default order"
+order = [
+    "docstring", "name:_ignore_", "name:_generate_next_value_", "enum-member", "*",
+]
+```
+
+## Groups
+
+<div class="reference-lookup" markdown>
+
+| Group or selector | Matches | Example |
+| --- | --- | --- |
+| `name:_ignore_` | Names excluded from membership | `_ignore_ = ["temporary"]` |
+| `name:_generate_next_value_` | Hook that computes automatic values | `def _generate_next_value_(...)` |
+| `enum-member` | Values, aliases and declarations marked with `@enum.member` | `PENDING = OPEN` |
+| `*` | Remaining declarations, including helpers | `def label(self)` |
+
+</div>
+
+## Formatting example
+
+`CLOSED` moves up next to `OPEN`. Their relative order matters when you iterate over `Status`.
+
+=== "Before"
+
+    <!-- fmt:off -->
+    ```python { .copy title="states.py" }
+    --8<-- "docs-enum/input.py"
+    ```
+    <!-- fmt:on -->
+
+=== "After"
+
+    <!-- fmt:off -->
+    ```python title="states.py" hl_lines="5 6"
+    --8<-- "docs-enum/expected.py"
+    ```
+    <!-- fmt:on -->
+
+=== "Diff"
+
+    ```diff title="ordnung format --diff states.py"
+    --8<-- "docs-enum/change.diff"
+    ```
+
+Copy **Before** to `states.py` and preview the change.
+
+```sh { .copy }
+ordnung format --diff states.py
+```
+
+## Complete annotated example
+
+Save this example as `states.py`. The comments show the group selected for each declaration.
+
+```python { .copy }
 from enum import Enum, member
 
 
@@ -33,4 +98,20 @@ class Status(Enum):  # enum - selects the enum order
     def label(self): ...  # * - the enum order puts other methods after the members
 ```
 
-See the [matching rules](../advanced/orders.md#choose-integrations) or [compare all examples](index.md).
+```sh { .copy }
+ordnung groups states.py
+```
+
+Look for `order enum` on the class line. The report lists declarations in source order.
+
+## Limitations
+
+A value wrapped in `enum.nonmember()` falls through to `*`. An uppercase value can
+still be a member, even with a `ClassVar` annotation. The [enum constraints](../advanced/safety.md#declaration-order)
+preserve member order even when a name selector would move a member ahead of another.
+
+## Related settings
+
+- [`class.builtin`](../reference/configuration.md#builtin) controls automatic selection.
+- [`class.orders.enum`](../reference/configuration.md#named-orders) customizes this layout.
+- [`class.rules`](../advanced/orders.md#choose-integrations) selects it for other classes.

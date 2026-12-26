@@ -1,91 +1,190 @@
-# First steps
+# Tutorial
 
-Try ordnung on one Python file in an empty directory. You need Python 3.12 through 3.15.
-Use an interpreter that can parse the syntax in your files.
+Check an order model, set a convention for services and apply a different rule to tests.
+You will finish with a working project and one command you can use in CI.
 
-!!! note "Configuration version"
+## Check one file
 
-    These pages describe version 0.6. Check `ordnung version` before copying settings.
-    To try this checkout before publication, run `uv tool install .` from the repository root.
+[Install ordnung](../installation.md). Work in a new directory outside an existing project.
+The commands below assume the executable is on your `PATH`.
 
-=== "uv"
+Copy **Before** to `orders.py`. Leave the file unchanged until the first preview.
 
-    ```sh
-    uv tool install ordnung
+=== "Before"
+
+    <!-- fmt:off -->
+    ```python { .copy title="orders.py" }
+    --8<-- "docs-first/input.py"
+    ```
+    <!-- fmt:on -->
+
+=== "After"
+
+    <!-- fmt:off -->
+    ```python title="orders.py" hl_lines="10 11"
+    --8<-- "docs-first/expected.py"
+    ```
+    <!-- fmt:on -->
+
+=== "Diff"
+
+    ```diff title="ordnung format --diff orders.py"
+    --8<-- "docs-first/change.diff"
     ```
 
-=== "pip"
-
-    ```sh
-    python -m pip install ordnung
-    ```
-
-=== "Project dependency"
-
-    ```sh
-    uv add --dev ordnung
-    ```
-
-    Run commands with `uv run ordnung` inside this project.
-
-## Preview a change
-
-Save this as `orders.py`.
-
-```python
-class Order:
-    def total(self):
-        return self.price * self.quantity
-
-    price: int
-    quantity: int
+```sh { .copy }
+ordnung check --output-format concise orders.py
 ```
 
-```sh
-ordnung check --diff orders.py
+```console title="Terminal output"
+orders.py:6:5: ORD002 method `total` must come after attribute `quantity`
+Found 1 error.
+[*] 1 fixable with `ordnung check --fix`.
 ```
 
-The diff moves both attributes above `total`. A preview exits with code 1 when a file
-would change. Your file is still untouched.
+`6:5` points to `def total`. [ORD002](../reference/diagnostics.md#ord002) means
+a class member is out of order. To review the proposed edit, run
 
-## Understand the result
+```sh { .copy }
+ordnung format --diff --quiet orders.py
+```
 
-```sh
+Compare your output with **Diff**. The check and the preview both exit with code 1
+because an edit is needed. Neither changes the file.
+
+## Explain the move
+
+```sh { .copy }
 ordnung groups orders.py
 ```
 
 ```text
 orders.py
   module
-     1  class      Order
-  class Order
-     2  method     total
-     5  attribute  price
-     6  attribute  quantity
+     1  import     dataclasses
+     5  class      Order
+  class Order (order dataclass)
+     6  method     total
+     9  attribute  number
+    10  attribute  price
+    11  attribute  quantity
 ```
 
-The rows follow the source file. Each shows the line number, selected group and member.
-Here `price` and `quantity` are [ordinary attributes](order.md#attributes-and-fields).
-The default class order puts attributes first. If something has to stay in place,
-the same command explains what holds it there.
+The rows follow the source. The dataclass order groups the fields under `attribute`.
+That group precedes `method`, so `total` moves below all three fields.
+Apply the change and compare the file with **After**.
 
-## Apply and verify
-
-```sh
+```sh { .copy }
 ordnung format orders.py
 ordnung check orders.py
 ```
 
-The check now exits with code 0. Open the file to see the result.
+The check now exits with code 0.
 
-```python
-class Order:
-    price: int
-    quantity: int
+## Set a convention for services
 
-    def total(self):
-        return self.price * self.quantity
+Keep `orders.py`. Copy **Before** to `services.py` in the same directory.
+The default order leaves both public methods in place. Your team wants `submit`
+at the top of every service. **After** shows the result with the rule below.
+
+=== "Before"
+
+    <!-- fmt:off -->
+    ```python { .copy title="services.py" }
+    --8<-- "docs-service/input.py"
+    ```
+    <!-- fmt:on -->
+
+=== "After"
+
+    <!-- fmt:off -->
+    ```python title="services.py" hl_lines="2 3 4 5"
+    --8<-- "docs-service/expected.py"
+    ```
+    <!-- fmt:on -->
+
+=== "Diff"
+
+    ```diff title="ordnung format --diff services.py"
+    --8<-- "docs-service/change.diff"
+    ```
+
+Save `ordnung.toml` next to the Python files. This tutorial uses that name throughout.
+See [Configuration files](configuration.md) for `.ordnung.toml` and `pyproject.toml`.
+
+```toml { .copy title="ordnung.toml" }
+--8<-- "docs-service/ordnung.toml"
 ```
 
-Run `ordnung check --diff src` to preview a whole directory. To change where a member goes,
-[configure the project](configuration.md).
+The [rule](../reference/configuration.md#rules) selects classes whose names end in `Service`.
+The [named order](../reference/configuration.md#named-orders) puts
+`submit` before other methods. The `...` entry retains the remaining default groups.
+
+```sh { .copy }
+ordnung format --diff services.py orders.py
+```
+
+Compare the preview with **Diff**. Only `services.py` should change.
+Leave the edit unapplied for the final project check.
+
+## Apply pytest rules only to tests
+
+Create a directory called `tests`. Copy **Before** to `tests/test_orders.py`.
+Our goal is to put setup above the tests that depend on it.
+
+=== "Before"
+
+    <!-- fmt:off -->
+    ```python { .copy title="tests/test_orders.py" }
+    --8<-- "docs-shop-test/input.py"
+    ```
+    <!-- fmt:on -->
+
+=== "After"
+
+    <!-- fmt:off -->
+    ```python title="tests/test_orders.py" hl_lines="6 7"
+    --8<-- "docs-shop-test/expected.py"
+    ```
+    <!-- fmt:on -->
+
+=== "Diff"
+
+    ```diff title="ordnung format --diff tests/test_orders.py"
+    --8<-- "docs-shop-test/change.diff"
+    ```
+
+Append the following block to the existing `ordnung.toml`. The [file override](../reference/configuration.md#overrides)
+keeps [pytest recognition](../examples/pytest.md#detection) out of production code.
+
+```toml { .copy }
+[[overrides]]
+files = ["tests/**"]
+class.builtin = ["...", "pytest"]
+```
+
+```sh { .copy }
+ordnung groups tests/test_orders.py
+```
+
+Look for `order pytest`. After formatting, `setup_method` will appear above `test_submit`.
+
+## Check the whole project
+
+Review the two pending edits. Expect `submit` above `validate` in the service and
+`setup_method` above `test_submit` in the test. The model should stay unchanged.
+
+```sh { .copy }
+ordnung format --diff .
+```
+
+Apply both changes and check the result.
+
+```sh { .copy }
+ordnung format .
+ordnung check .
+```
+
+The check should pass. If pytest is installed, run `python -m pytest` from the project root.
+The order total is still 60. Use [the same check in CI](../integrations/ci.md) to catch
+future changes without rewriting files.

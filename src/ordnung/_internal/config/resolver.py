@@ -10,10 +10,10 @@ import pathspec
 from msgspec.structs import replace
 
 from ordnung._internal.config.compiler import compile_settings
-from ordnung._internal.config.integrations import BUILTIN_ORDERS
 from ordnung._internal.config.presets import PRESETS
 from ordnung._internal.config.schema import PRESET_ORDER, ClassOrderConfig, NestedOrderConfig, entry_name, names_in
 from ordnung._internal.config.validation import ConfigValidationError, validate_group_usage
+from ordnung._internal.integrations import BUILTIN_ORDERS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

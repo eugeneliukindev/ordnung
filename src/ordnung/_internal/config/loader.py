@@ -11,8 +11,9 @@ import msgspec
 
 from ordnung._internal.adapters.discovery import FileFilter, path_from_root
 from ordnung._internal.config.resolver import ConfigResolver, ResolvedConfig
-from ordnung._internal.config.schema import ClassOrderConfig, Config, GroupConfig
+from ordnung._internal.config.schema import ClassOrderConfig, Config
 from ordnung._internal.config.validation import ConfigValidationError
+from ordnung._internal.layout import GroupConfig
 from ordnung._internal.source.file import TargetVersion
 
 if TYPE_CHECKING:

@@ -6,12 +6,11 @@ import dataclasses
 from functools import reduce
 from typing import TYPE_CHECKING
 
-from ordnung._internal.config.integrations import BUILTIN_ORDERS
 from ordnung._internal.config.schema import (
     NAME_SLOT,
     REST,
     ClassConfig,
-    GroupConfig,
+    ClassOrderConfig,
     NestedOrderConfig,
 )
 from ordnung._internal.config.validation import (
@@ -20,15 +19,14 @@ from ordnung._internal.config.validation import (
     validate_local_groups,
     validate_match,
 )
-from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
+    ANYTHING,
+    IS_ASYNC,
     Annotated,
-    Anything,
     Assigned,
     DecoratedBy,
     DecoratedOutside,
     Inherits,
-    IsAsync,
     Metaclass,
     Named,
     Visible,
@@ -44,14 +42,20 @@ from ordnung._internal.domain.order import (
     Sort,
     UserGroup,
 )
+from ordnung._internal.domain.planner import Planner
+from ordnung._internal.integrations import BUILTIN_ORDERS
+from ordnung._internal.ir.body import BodyKind
+from ordnung._internal.layout import GroupConfig
 from ordnung._internal.reorder import Settings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
-    from ordnung._internal.config.schema import ClassOrderConfig, Config, MatchConfig
+    from ordnung._internal.config.schema import Config
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.order import Entry
+    from ordnung._internal.integrations.base import Integration
+    from ordnung._internal.layout import MatchConfig
 
 
 def compile_settings(config: Config) -> Settings:
@@ -61,7 +65,7 @@ def compile_settings(config: Config) -> Settings:
 
     default = ClassOrder(
         name=None,
-        match=Anything(),
+        match=ANYTHING,
         order=_build_order(
             "class.order",
             config.class_.order or (),
@@ -71,7 +75,7 @@ def compile_settings(config: Config) -> Settings:
         ),
         plain_assignments=None,
     )
-    return Settings(
+    planner = Planner(
         module_order=_build_order(
             "module.order",
             config.module.order or (),
@@ -88,9 +92,12 @@ def compile_settings(config: Config) -> Settings:
                 if definition.semantics is not None and definition.recognize_model
             ),
         ),
-        section_comments=config.section_comments,
         registers=DecoratedOutside(*config.safe_decorators, *config.extend_safe_decorators),
         registering_bases=Inherits(*config.registering_bases, *config.extend_registering_bases),
+    )
+    return Settings(
+        planner=planner,
+        section_comments=config.section_comments,
         target_version=config.target_version,
     )
 
@@ -195,10 +202,10 @@ def _build_filter(group: GroupConfig, builtin: Mapping[str, BuiltinGroup]) -> Co
     if group.visibility:
         filters.append(Visible(*group.visibility))
     if group.is_async is not None:
-        filters.append(IsAsync() if group.is_async else ~IsAsync())
+        filters.append(IS_ASYNC if group.is_async else ~IS_ASYNC)
 
     if not filters:
-        return Anything()
+        return ANYTHING
     return reduce(lambda left, right: left & right, filters)
 
 
@@ -287,7 +294,7 @@ def _class_match(match: MatchConfig) -> Condition:
 
 def _named_order(
     name: str,
-    definition: ClassOrderConfig,
+    definition: ClassOrderConfig | Integration,
     *,
     classes: ClassConfig,
     sort: Sort,
@@ -297,13 +304,15 @@ def _named_order(
     local = dict(shipped.groups) if shipped else {}
     written = classes.order if definition.order is None else definition.order
 
-    if definition is not shipped:
+    plain_assignments = None
+    if isinstance(definition, ClassOrderConfig):
+        plain_assignments = definition.plain_assignments
         validate_local_groups(key, definition)
         local.update(definition.groups)
 
     return ClassOrder(
         name=name,
-        match=Anything(),
+        match=ANYTHING,
         order=_build_order(
             f"{key}.order",
             written or (),
@@ -311,6 +320,6 @@ def _named_order(
             groups={**classes.groups, **local},
             sort=sort,
         ),
-        plain_assignments=definition.plain_assignments,
+        plain_assignments=plain_assignments,
         semantics=shipped.semantics if shipped else None,
     )

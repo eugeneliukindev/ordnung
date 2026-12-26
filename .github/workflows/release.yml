@@ -67,3 +67,13 @@ jobs:
           name: distributions
           path: dist/
       - uses: pypa/gh-action-pypi-publish@v1.14.3
+
+  documentation:
+    name: Publish the release manual
+    needs: publish
+    if: github.event.release.prerelease == false
+    uses: ./.github/workflows/docs.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

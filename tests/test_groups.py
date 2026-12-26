@@ -5,11 +5,11 @@ from textwrap import dedent
 
 import pytest
 
-from ordnung._internal.config.integrations import BUILTIN_ORDERS
-from ordnung._internal.domain.body import Owner
 from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS, BuiltinGroup, classify
-from ordnung._internal.domain.member import BuiltinOrder, Member, Statement
-from ordnung._internal.domain.roles import FieldSemantics
+from ordnung._internal.domain.semantics import FieldSemantics
+from ordnung._internal.integrations import BUILTIN_ORDERS, BuiltinOrder
+from ordnung._internal.ir.body import Owner
+from ordnung._internal.ir.member import Member, Statement
 from ordnung._internal.source.annotations import Declarations
 from ordnung._internal.source.members import MemberReader, bound_names
 from ordnung._internal.source.scopes import Scopes

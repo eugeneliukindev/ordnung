@@ -1,4 +1,4 @@
-# Safety and exceptions
+# Dependencies and safety
 
 Use `ordnung groups FILE` to see which constraint kept a member in place.
 These checks apply even when you change the preset, choose `sort = "name"` or set `builtin = []`.
@@ -84,20 +84,32 @@ class Order:
 
 ## Comments and registration
 
-```toml
-[tool.ordnung]
-section-comments = "barrier"
-extend-safe-decorators = ["app.cache.memoize"]
-extend-registering-bases = ["app.plugins.Plugin"]
-```
+=== "pyproject.toml"
 
-A blank line after a section comment creates a boundary by default. Choose `"attach"`
+    ```toml { .copy }
+    [tool.ordnung]
+    section-comments = "barrier"
+    extend-safe-decorators = ["app.cache.memoize"]
+    extend-registering-bases = ["app.plugins.Plugin"]
+    ```
+
+=== "ordnung.toml / .ordnung.toml"
+
+    ```toml { .copy }
+    section-comments = "barrier"
+    extend-safe-decorators = ["app.cache.memoize"]
+    extend-registering-bases = ["app.plugins.Plugin"]
+    ```
+
+A blank line after a section comment creates a boundary by default.
+Choose [`section-comments = "attach"`](../reference/configuration.md#section-comments)
 to move it with the following member. A module header stays at the top even if the first
 function moves.
 
 Unknown decorators can register definitions in sequence. Only add a decorator to
-`extend-safe-decorators` if its application order is irrelevant. List base classes that register
-subclasses in `extend-registering-bases`. The defaults include Django's `Model` and
+[`extend-safe-decorators`](../reference/configuration.md#extend-safe-decorators) if its application order is irrelevant.
+List base classes that register subclasses in
+[`extend-registering-bases`](../reference/configuration.md#extend-registering-bases). The defaults include Django's `Model` and
 SQLAlchemy's `DeclarativeBase`. Add your own intermediate base when needed.
 
 ## Known limits
@@ -112,5 +124,6 @@ SQLAlchemy's `DeclarativeBase`. Add your own intermediate base when needed.
 
 ## Tested on real code
 
-The corpus check runs all three presets against real packages. It checks that a second pass
-leaves the result stable. This complements your own tests for runtime behavior.
+The corpus check formats copies of ten Python libraries with each of the three presets.
+It verifies that a second pass makes no changes and that modules which imported before
+formatting still import afterwards. Run your own tests to check application behavior.

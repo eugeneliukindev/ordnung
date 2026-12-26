@@ -1,34 +1,102 @@
 # SQLAlchemy
 
-Enable this order to match declarative models, including classes that inherit from a project
-base named `Base`. Here `shop_db.Base` stands for that base. A hybrid property goes to `hybrid`,
-while an ordinary property goes to `property`.
+Separate mapped columns, relationships and ORM hooks from ordinary class attributes.
 
-Automatic matching also recognizes `@registry.mapped` and `@registry.mapped_as_dataclass`.
-Since `Base` is a broad name, you can leave automatic selection off and
-[match just your database base class](../advanced/orders.md) with a rule.
+[Changed in 0.6](../advanced/migration.md#update-group-names){ .availability } **Disabled by default**
 
-| Declaration | Selected group |
-| --- | --- |
-| `number: Mapped[int]` | `column` |
-| `number = mapped_column(Integer)` | `column` |
-| `lines: Mapped[list[Line]] = relationship()` | `relationship` |
-| `label = "orders"` | `attribute` |
+## Detection
 
-[Declaration order](../advanced/safety.md#declaration-order) takes priority when annotated
-columns and relationships are interleaved.
+The order recognizes `DeclarativeBase`, `DeclarativeBaseNoMeta`, `MappedAsDataclass`,
+`Base` and qualified names ending in `.Base`. Decorators ending in `.mapped` or
+`.mapped_as_dataclass` also match.
 
-Save this configuration as `ordnung.toml` beside `records.py`.
+## Configuration
 
-```toml
-[class]
-builtin = ["...", "sqlalchemy"]
+Enable `sqlalchemy` alongside the default orders. Try the first example before and after enabling the order.
+
+=== "pyproject.toml"
+
+    ```toml { .copy }
+    [tool.ordnung.class]
+    builtin = ["...", "sqlalchemy"]
+    ```
+
+=== "ordnung.toml / .ordnung.toml"
+
+    ```toml { .copy }
+    [class]
+    builtin = ["...", "sqlalchemy"]
+    ```
+
+## Default order
+
+Use `class.orders.sqlalchemy.order` to change this sequence.
+
+```toml title="Default order"
+order = [
+    "docstring", "dunder-variable", "constant", "column", "relationship",
+    "class-variable", "attribute", "nested-class", "declared-attribute",
+    "validator", "hybrid", "classmethod", "staticmethod", "abstract-method",
+    "property", "method", "dunder-method", "*",
+]
 ```
 
-Save the Python example as `records.py`. Run `ordnung groups records.py` and look for
-`class OrderRecord (order sqlalchemy)`.
+## Groups
 
-```python
+<div class="reference-lookup" markdown>
+
+| Group or selector | Matches | Example |
+| --- | --- | --- |
+| `column` | Bare `Mapped` annotation or a column expression such as `mapped_column`, `Column`, `column_property`, `composite` or `synonym` | `price: Mapped[int]` |
+| `relationship` | `relationship` or `association_proxy` | `lines = relationship()` |
+| `declared-attribute` | `declared_attr` and its variants | `@declared_attr.directive` |
+| `validator` | SQLAlchemy validation hook | `@validates("price")` |
+| `hybrid` | `hybrid_property`, `hybrid_method` or a decorator matching `*.inplace.*` | `@hybrid_property` |
+| `attribute` | Plain class setting | `label = "orders"` |
+
+</div>
+
+## Formatting example
+
+Without this integration, `label` and the mapped columns belong to the same
+`attribute` group. The formatter leaves this file alone. Enable SQLAlchemy to put
+the mapped columns first while keeping their relative order.
+
+=== "Before"
+
+    <!-- fmt:off -->
+    ```python { .copy title="records.py" }
+    --8<-- "docs-sqlalchemy/input.py"
+    ```
+    <!-- fmt:on -->
+
+=== "After"
+
+    <!-- fmt:off -->
+    ```python title="records.py" hl_lines="11 12 13 15"
+    --8<-- "docs-sqlalchemy/expected.py"
+    ```
+    <!-- fmt:on -->
+
+=== "Diff"
+
+    ```diff title="ordnung format --diff records.py"
+    --8<-- "docs-sqlalchemy/change.diff"
+    ```
+
+Copy **Before** to `records.py`. Run these commands once without the configuration
+and again after saving it. Watch `price` change from `attribute` to `column` in the report.
+
+```sh { .copy }
+ordnung groups records.py
+ordnung format --diff records.py
+```
+
+## Complete annotated example
+
+Save this example as `records.py`. The comments show the group selected for each declaration.
+
+```python { .copy }
 from abc import abstractmethod
 from typing import ClassVar
 
@@ -86,4 +154,21 @@ class OrderRecord(Base):  # class - uses the sqlalchemy order
     type Identifier = int  # * - other declarations
 ```
 
-See the [matching rules](../advanced/orders.md#choose-integrations) or [compare all examples](index.md).
+```sh { .copy }
+ordnung groups records.py
+```
+
+Look for `order sqlalchemy` on the class line. The report lists declarations in source order.
+
+## Limitations
+
+A base named `Base` can belong to another library. Use a [class rule](../advanced/orders.md#choose-integrations)
+or [file override](../advanced/files.md) to limit detection. Column detection requires the
+SQLAlchemy order. A `Mapped` annotation with `relationship()` belongs to `relationship`.
+[Declaration order](../advanced/safety.md#declaration-order) protects interleaved annotated columns and relationships.
+
+## Related settings
+
+- [`class.builtin`](../reference/configuration.md#builtin) controls automatic selection.
+- [`class.orders.sqlalchemy`](../reference/configuration.md#named-orders) customizes this layout.
+- [`class.rules`](../advanced/orders.md#choose-integrations) selects it for other classes.

@@ -1,54 +1,66 @@
 [project]
-site_name = "ordnung"
+site_name = "ordnung 0.6.0"
 site_description = "Puts the members of Python modules and classes in the order you choose: a check and a fix"
 site_url = "https://eugeneliukindev.github.io/ordnung/"
 repo_url = "https://github.com/eugeneliukindev/ordnung"
 repo_name = "eugeneliukindev/ordnung"
 edit_uri = "edit/main/docs/"
 extra_css = ["stylesheets/ordnung.css"]
+extra_javascript = ["javascripts/examples.js"]
 nav = [
-    { "Home" = "index.md" },
-    { "Tutorial" = [
-        { "First steps" = "tutorial/first-steps.md" },
-        { "Configuration" = "tutorial/configuration.md" },
-        { "Group order" = "tutorial/order.md" },
+    { "Overview" = "index.md" },
+    { "Getting started" = [
+        { "Installation" = "installation.md" },
+        { "Tutorial" = "tutorial/first-steps.md" },
+    ] },
+    { "Concepts" = [
+        { "How it works" = "tutorial/how-it-works.md" },
+        { "Member classification" = "tutorial/order.md" },
+        { "Dependencies and safety" = "advanced/safety.md" },
+    ] },
+    { "Configuration" = [
+        { "Configuration files" = "tutorial/configuration.md" },
+        { "Presets" = "reference/presets.md" },
+        { "Built-in groups" = "tutorial/built-in-groups.md" },
         { "Custom groups" = "tutorial/custom-groups.md" },
         { "Sorting" = "tutorial/sorting.md" },
-    ] },
-    { "Advanced" = [
-        { "Named class orders" = "advanced/orders.md" },
-        { "File overrides" = "advanced/files.md" },
         { "Nested orders" = "advanced/nested-orders.md" },
-        { "Safety and exceptions" = "advanced/safety.md" },
-        { "Upgrade from 0.5" = "advanced/migration.md" },
+        { "Named orders" = "advanced/orders.md" },
+        { "File overrides" = "advanced/files.md" },
     ] },
-    { "Examples" = [
+    { "Frameworks" = [
         { "Overview" = "examples/index.md" },
-        { "Module" = "examples/module.md" },
-        { "Class" = "examples/class.md" },
+        { "Dataclasses" = "examples/dataclass.md" },
         { "Enum" = "examples/enum.md" },
-        { "unittest" = "examples/unittest.md" },
+        { "attrs" = "examples/attrs.md" },
+        { "msgspec" = "examples/msgspec.md" },
         { "Pydantic" = "examples/pydantic.md" },
+        { "SQLAlchemy" = "examples/sqlalchemy.md" },
+        { "SQLModel" = "examples/sqlmodel.md" },
         { "Django" = "examples/django.md" },
         { "Django REST framework" = "examples/drf.md" },
-        { "attrs" = "examples/attrs.md" },
-        { "Dataclasses" = "examples/dataclass.md" },
-        { "msgspec" = "examples/msgspec.md" },
-        { "SQLModel" = "examples/sqlmodel.md" },
-        { "SQLAlchemy" = "examples/sqlalchemy.md" },
         { "pytest" = "examples/pytest.md" },
+        { "unittest" = "examples/unittest.md" },
     ] },
     { "Integrations" = [
         { "Ruff and Black" = "integrations/formatters.md" },
-        { "pre-commit and prek" = "integrations/pre-commit.md" },
         { "Editors" = "integrations/editors.md" },
+        { "pre-commit and prek" = "integrations/pre-commit.md" },
+        { "GitHub Actions and GitLab CI" = "integrations/ci.md" },
     ] },
     { "Reference" = [
-        { "Configuration" = "reference/configuration.md" },
-        { "Presets" = "reference/presets.md" },
-        { "Built-in groups" = "reference/groups.md" },
         { "CLI" = "reference/cli.md" },
+        { "Settings" = "reference/configuration.md" },
+        { "Module groups" = "examples/module.md" },
+        { "Class groups" = "examples/class.md" },
+        { "Framework groups" = "reference/framework-groups.md" },
+        { "Group filters" = "reference/filters.md" },
+        { "Diagnostics" = "reference/diagnostics.md" },
     ] },
+    { "FAQ" = "help/faq.md" },
+    { "Migration" = "advanced/migration.md" },
+    { "Changelog" = "help/changelog.md" },
+    { "Contributing" = "development/contributing.md" },
 ]
 
 [project.theme]
@@ -59,26 +71,22 @@ favicon = "images/favicon.svg"
 font.text = "Inter"
 font.code = "JetBrains Mono"
 features = [
-    "content.action.copy",
     "content.action.edit",
     "content.code.annotate",
-    "content.code.copy",
-    "content.tabs.link",
+    # Use ```sh { .copy } on commands, configuration and source files readers can try.
     "content.tooltips",
     "navigation.footer",
     "navigation.indexes",
     "navigation.instant",
     "navigation.instant.prefetch",
     "navigation.path",
-    "navigation.tabs",
-    "navigation.tabs.sticky",
+    "navigation.sections",
     "navigation.top",
     "navigation.tracking",
     "search.highlight",
     "toc.follow",
 ]
 
-# Python blue and the yellow of a member put in its place; the hex values live in stylesheets/ordnung.css.
 [[project.theme.palette]]
 media = "(prefers-color-scheme)"
 primary = "custom"
@@ -113,6 +121,10 @@ toc.permalink = true
 toc.toc_depth = 3
 pymdownx.betterem = {}
 pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.snippets.base_path = ["tests/cases"]
+pymdownx.snippets.check_paths = true
 pymdownx.highlight.anchor_linenums = true
 pymdownx.highlight.line_spans = "__span"
 pymdownx.highlight.pygments_lang_class = true
@@ -123,6 +135,25 @@ pymdownx.superfences.custom_fences = [
 ]
 pymdownx.tabbed.alternate_style = true
 pymdownx.tabbed.combine_header_slug = true
+
+# Paths published in 0.5 that moved in 0.6.
+[project.plugins.redirects.redirect_maps]
+"getting-started.md" = "tutorial/first-steps.md"
+"guide/configuration.md" = "tutorial/configuration.md"
+"guide/group-order.md" = "tutorial/built-in-groups.md"
+"guide/groups.md" = "tutorial/custom-groups.md"
+"guide/how-it-works.md" = "tutorial/how-it-works.md"
+"guide/keep-in-place.md" = "advanced/safety.md"
+"guide/nested-orders.md" = "advanced/nested-orders.md"
+"guide/private.md" = "tutorial/order.md"
+"guide/some-classes.md" = "advanced/orders.md"
+"guide/some-files.md" = "advanced/files.md"
+"guide/tools.md" = "integrations/formatters.md"
+"presets.md" = "reference/presets.md"
+"reference/commands.md" = "reference/cli.md"
+"reference/groups.md" = "tutorial/built-in-groups.md"
+"reference/keys.md" = "reference/configuration.md"
+"reference/safety.md" = "advanced/safety.md"
 
 [project.plugins.search]
 
@@ -146,9 +177,40 @@ full_output = "llms-full.txt"
 markdown_description = "ordnung puts the members of Python modules and classes in the order you configure, as a linter and as a formatter, and keeps what the code needs at import in place."
 
 [project.plugins.llmstxt.sections]
-"Home" = ["index.md"]
-"Tutorial" = ["tutorial/*.md"]
-"Advanced" = ["advanced/*.md"]
-"Examples" = ["examples/*.md"]
+"Getting started" = ["index.md", "installation.md", "tutorial/first-steps.md"]
+"Concepts" = ["tutorial/how-it-works.md", "tutorial/order.md", "advanced/safety.md"]
+"Configuration" = [
+    "tutorial/configuration.md",
+    "reference/presets.md",
+    "tutorial/built-in-groups.md",
+    "tutorial/custom-groups.md",
+    "tutorial/sorting.md",
+    "advanced/nested-orders.md",
+    "advanced/orders.md",
+    "advanced/files.md"
+]
+"Frameworks" = [
+    "examples/index.md",
+    "examples/dataclass.md",
+    "examples/enum.md",
+    "examples/attrs.md",
+    "examples/msgspec.md",
+    "examples/pydantic.md",
+    "examples/sqlalchemy.md",
+    "examples/sqlmodel.md",
+    "examples/django.md",
+    "examples/drf.md",
+    "examples/pytest.md",
+    "examples/unittest.md"
+]
 "Integrations" = ["integrations/*.md"]
-"Reference" = ["reference/*.md"]
+"Reference" = [
+    "reference/cli.md",
+    "reference/configuration.md",
+    "examples/module.md",
+    "examples/class.md",
+    "reference/framework-groups.md",
+    "reference/filters.md",
+    "reference/diagnostics.md"
+]
+"Help" = ["help/faq.md", "advanced/migration.md", "help/changelog.md", "development/contributing.md"]

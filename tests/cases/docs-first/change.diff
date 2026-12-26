@@ -1,0 +1,15 @@
+--- orders.py
++++ orders.py
+@@ -3,9 +3,9 @@
+
+ @dataclass
+ class Order:
+-    def total(self):
+-        return self.price * self.quantity
+-
+     number: int
+     price: int
+     quantity: int
++
++    def total(self):
++        return self.price * self.quantity

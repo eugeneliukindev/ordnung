@@ -1,11 +1,13 @@
 # pre-commit and prek
 
-Both runners can read `.pre-commit-config.yaml`. Use a published tag matching your configuration.
-For a development checkout, use the local example below until the release tag exists.
+Both runners read `.pre-commit-config.yaml`. Choose a published tag that supports your
+[configuration keys](../advanced/migration.md#rename-configuration-keys).
 
-## Published release
+## Tagged checkout
 
-```yaml
+Use this hook once the tag is available. For an unreleased checkout, use the [local hook](#local-checkout).
+
+```yaml { .copy }
 repos:
   - repo: https://github.com/eugeneliukindev/ordnung
     rev: v0.6.0
@@ -17,7 +19,7 @@ repos:
 
 Install ordnung from the checkout first.
 
-```yaml
+```yaml { .copy }
 repos:
   - repo: local
     hooks:
@@ -35,12 +37,12 @@ repos:
 
 === "pre-commit"
 
-    ```sh
+    ```sh { .copy }
     pre-commit run --all-files
     ```
 
 === "prek"
 
-    ```sh
+    ```sh { .copy }
     prek run --all-files
     ```

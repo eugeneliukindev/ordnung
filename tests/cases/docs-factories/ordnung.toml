@@ -1,0 +1,3 @@
+[class]
+groups.factories = { kind = ["classmethod"], name = ["from_*"] }
+order = ["docstring", "attribute", "name:__init__", "factories", "..."]

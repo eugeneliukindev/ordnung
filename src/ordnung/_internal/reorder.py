@@ -6,16 +6,14 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Self
 
-from ordnung._internal.domain.planner import Planner
 from ordnung._internal.source.comments import Pragma, is_noqa, parse_pragma
 from ordnung._internal.source.file import SourceFile
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.order import ClassOrderSelector, Order
     from ordnung._internal.domain.plan import Move, Placement, Plan
+    from ordnung._internal.domain.planner import Planner
     from ordnung._internal.source.file import TargetVersion
     from ordnung._internal.source.parts import SectionComments
 
@@ -31,13 +29,8 @@ class CommentIssueKind(Enum):
 class Settings:
     """How to order a file: its module order, its class orders, and what they give way to."""
 
-    module_order: Order
-    class_orders: ClassOrderSelector
+    planner: Planner
     section_comments: SectionComments
-    # a member whose decorator may register it
-    registers: Condition
-    # a class whose base registers its subclasses in order
-    registering_bases: Condition
     target_version: TargetVersion
 
 
@@ -90,19 +83,13 @@ def reorder(source: bytes, settings: Settings) -> ReorderResult:
         source,
         section_comments=settings.section_comments,
         target_version=settings.target_version,
-        registers=settings.registers,
+        registers=settings.planner.registers,
     )
 
-    planner = Planner(
-        module_order=settings.module_order,
-        class_orders=settings.class_orders,
-        registers=settings.registers,
-        registering_bases=settings.registering_bases,
-    )
-    plans = [planner.plan(body) for body in source_file.bodies]
+    plans = [settings.planner.plan(body) for body in source_file.bodies]
     output = source_file.write(plans)
 
-    issues = [*_unknown_pragmas(source_file), *_unused_noqas(source_file, plans, planner)]
+    issues = [*_unknown_pragmas(source_file), *_unused_noqas(source_file, plans, settings.planner)]
     return ReorderResult.from_plans(output, plans, comment_issues=sorted(issues, key=lambda found: found.line))
 
 

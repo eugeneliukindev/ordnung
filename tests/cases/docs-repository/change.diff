@@ -1,0 +1,14 @@
+--- repositories.py
++++ repositories.py
+@@ -2,8 +2,8 @@
+     def __init__(self):
+         self.orders = {}
+
++    def get(self, number):
++        return self.orders[number]
++
+     def add(self, order):
+         self.orders[order.number] = order
+-
+-    def get(self, number):
+-        return self.orders[number]

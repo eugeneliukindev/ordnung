@@ -8,16 +8,16 @@ from functools import partial
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.body import Barrier, BodyKind
-from ordnung._internal.domain.conditions import Calls, Is, Named, PassesModuleName
+from ordnung._internal.domain.conditions import CALLS, PASSES_MODULE_NAME, Is, Named
 from ordnung._internal.domain.groups import APP, IS_FIELD, LOGGER, InGroup
-from ordnung._internal.domain.member import Member, Statement
+from ordnung._internal.ir.body import Barrier, BodyKind
+from ordnung._internal.ir.member import Member, Statement
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
-    from ordnung._internal.domain.body import Body, Part
     from ordnung._internal.domain.conditions import Condition
+    from ordnung._internal.ir.body import Body, Part
 
 # its constraints over a body, each pointing forward
 type SafetyRule = Callable[[Body], Iterable[Constraint]]
@@ -27,9 +27,9 @@ _FIELD_ORDER = Is(Statement.ANNOTATION) | IS_FIELD
 _HEAD = Is(Statement.DOCSTRING) | Named("__future__")
 _IMPORTS = Is(Statement.IMPORT, Statement.TYPE_CHECKING_BLOCK)
 # a logger is made by its name alone: the order of calls is nothing to it
-_CALLS_AT_IMPORT = Calls() & ~InGroup(LOGGER)
+_CALLS_AT_IMPORT = CALLS & ~InGroup(LOGGER)
 # a logger only names itself after the module, and an app finds its files by the name: neither imports the module
-_GIVEN_MODULE_NAME = PassesModuleName() & ~InGroup(LOGGER, APP)
+_GIVEN_MODULE_NAME = PASSES_MODULE_NAME & ~InGroup(LOGGER, APP)
 
 
 class Reason(Enum):

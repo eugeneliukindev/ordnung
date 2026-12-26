@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import textwrap
 import tomllib
 from pathlib import Path
 
@@ -10,15 +11,15 @@ import msgspec
 import pytest
 
 from ordnung._internal.config.compiler import compile_settings
-from ordnung._internal.config.integrations import BUILTIN_ORDERS
 from ordnung._internal.config.loader import read_config_file
 from ordnung._internal.config.presets import PRESETS
 from ordnung._internal.config.resolver import resolve
 from ordnung._internal.config.schema import Config, Preset
 from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS
-from ordnung._internal.domain.member import BuiltinOrder
 from ordnung._internal.domain.order import GroupedMember
+from ordnung._internal.integrations import BUILTIN_ORDERS, BuiltinOrder
 from ordnung._internal.reorder import reorder
+from tests.docs import read_page
 
 EXAMPLES = Path(__file__).parent.parent / "docs" / "examples"
 PRESETS_PAGE = Path(__file__).parent.parent / "docs" / "reference" / "presets.md"
@@ -109,18 +110,17 @@ def test_cce_preset_follows_class_attributes_order(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("preset", [pytest.param(preset, id=preset.value) for preset in Preset])
-def test_docs_select_each_preset(preset: Preset) -> None:
-    block = re.search(rf"## `{re.escape(preset)}`\n.*?```toml\n(?P<toml>.*?)```", PRESETS_PAGE.read_text(), re.DOTALL)
-    assert block is not None
+def test_documented_preset_matches_selection(preset: Preset) -> None:
+    section = read_page(PRESETS_PAGE).split(f"## `{preset}`\n", 1)[1].split("\n## ", 1)[0]
+    project, _, expanded = re.findall(r"```toml\n(.*?)```", section, re.DOTALL)
+    selection = msgspec.convert(tomllib.loads(project)["tool"]["ordnung"], Config)
+    documented = msgspec.convert(tomllib.loads(expanded), Config)
 
-    written = msgspec.convert(tomllib.loads(block["toml"])["tool"]["ordnung"], Config)
+    effective = resolve(selection)
 
-    effective = resolve(written)
-
-    assert written.preset == preset
-    assert effective.module == PRESETS[preset].module
-    assert effective.class_.order == PRESETS[preset].class_.order
-    assert effective.class_.builtin == (PRESETS[preset].class_.builtin or ())
+    assert selection == Config(preset=preset)
+    assert documented.module == effective.module
+    assert documented.class_ == effective.class_
 
 
 def test_every_preset_and_builtin_order_has_its_tables() -> None:
@@ -139,11 +139,34 @@ def test_private_member_example_uses_the_default_groups() -> None:
     ] == expected
 
 
-def test_reference_lists_exactly_the_available_groups() -> None:
-    page = (EXAMPLES.parent / "reference" / "groups.md").read_text()
-    sections = page.split("## The groups of a ")[1:]
+def test_framework_index_lists_each_order_local_group() -> None:
+    page = (EXAMPLES.parent / "reference" / "framework-groups.md").read_text()
+    expected = {(name, group) for name, integration in BUILTIN_ORDERS.items() for group in integration.groups}
 
-    for section, groups in zip(sections, (MODULE_GROUPS, CLASS_GROUPS), strict=True):
+    rows = re.findall(r"^\| `([^`]+)` \| \[.+?\]\(../examples/(\w+)\.md#groups\)", page, re.MULTILINE)
+
+    assert sorted((name, group) for group, name in rows) == sorted(expected)
+
+
+@pytest.mark.parametrize("name", [pytest.param(order, id=order.value) for order in BuiltinOrder])
+def test_documented_framework_order(name: BuiltinOrder) -> None:
+    page = read_page(EXAMPLES / f"{name}.md")
+    expected = BUILTIN_ORDERS[name].order
+
+    section = page.split("## Default order\n", 1)[1].split("## Groups", 1)[0]
+    block = section.partition('```toml title="Default order"\n')[2].split("```", 1)[0]
+
+    if expected is None:
+        assert not block
+        assert "inherits [`class.order`]" in section
+    else:
+        assert tomllib.loads(block)["order"] == list(expected)
+
+
+def test_reference_lists_exactly_the_available_groups() -> None:
+    for scope, groups in (("module", MODULE_GROUPS), ("class", CLASS_GROUPS)):
+        page = (EXAMPLES / f"{scope}.md").read_text()
+        section = page.split("## Group lookup", 1)[1].split("</div>", 1)[0]
         listed: list[str] = []
         for line in section.splitlines():
             if line.startswith("| `"):
@@ -156,10 +179,12 @@ def test_reference_lists_exactly_the_available_groups() -> None:
 def test_examples_show_each_group_under_its_parent() -> None:
     for scope, groups in (("module", MODULE_GROUPS), ("class", CLASS_GROUPS)):
         page = (EXAMPLES / f"{scope}.md").read_text()
-        tree = page.split(f"```text\n{scope}\n", 1)[1].split("```", 1)[0]
+        hierarchy = page.split("## Group hierarchy", 1)[1].split("```text", 1)[1].split("```", 1)[0]
+        tree = textwrap.dedent(hierarchy).strip().splitlines()
+        assert tree[0] == scope
         parents: dict[str, str] = {}
         path = [scope]
-        for branch in tree.splitlines():
+        for branch in tree[1:]:
             prefix, name = branch.rsplit(" ", 1)
             depth = (len(prefix) + 1) // 4
             path[depth:] = [name]
@@ -177,10 +202,11 @@ def test_examples_show_each_group_under_its_parent() -> None:
     ],
 )
 def test_example_labels_every_group(tmp_path: Path, example: str) -> None:
-    page = (EXAMPLES / f"{example}.md").read_text()
+    page = read_page(EXAMPLES / f"{example}.md")
     source = page.split("```python\n", 1)[1].split("```", 1)[0]
     config = tmp_path / "ordnung.toml"
-    config.write_text(page.partition("```toml\n")[2].split("```", 1)[0])
+    standalone = page.rpartition('=== "ordnung.toml / .ordnung.toml"')[2]
+    config.write_text(standalone.partition("```toml\n")[2].split("```", 1)[0])
     labels = {
         number: line.split("  # ", 1)[1].split(" - ", 1)[0]
         for number, line in enumerate(source.splitlines(), start=1)

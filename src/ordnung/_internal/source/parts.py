@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
-from ordnung._internal.domain.member import Statement
+from ordnung._internal.ir.member import Statement
 from ordnung._internal.source.comments import Pragma, parse_pragma
 
 if TYPE_CHECKING:

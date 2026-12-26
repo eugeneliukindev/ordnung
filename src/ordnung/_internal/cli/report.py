@@ -12,14 +12,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, assert_never
 
 from ordnung._internal.diagnostics import RULES, Violation, decode_source, describe, find_violations, line_at
-from ordnung._internal.domain.body import Barrier
 from ordnung._internal.domain.order import GroupedMember
+from ordnung._internal.ir.body import Barrier
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ordnung._internal.domain.body import Owner
     from ordnung._internal.domain.plan import Hold, Placement
+    from ordnung._internal.ir.body import Owner
     from ordnung._internal.run import FileResult
 
 

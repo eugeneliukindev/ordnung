@@ -11,7 +11,7 @@ import pytest
 from ordnung._internal.config.loader import read_config_file
 from ordnung._internal.config.resolver import ConfigResolver
 from ordnung._internal.config.schema import Config
-from ordnung._internal.domain.order import Sort
+from ordnung._internal.domain.order import GroupedMember, Sort
 from ordnung._internal.reorder import reorder
 
 if TYPE_CHECKING:
@@ -118,3 +118,48 @@ def test_noqa_respects_other_barriers(source: bytes, unused: list[int]) -> None:
     result = reorder(source, settings)
 
     assert [issue.line for issue in result.comment_issues] == unused
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        pytest.param("from dataclasses import dataclass as model\n@model\nclass TestRecord:", id="dataclass"),
+        pytest.param("from attrs import define as model\n@model\nclass TestRecord:", id="attrs"),
+        pytest.param("from msgspec import Struct as Model\nclass TestRecord(Model):", id="msgspec"),
+        pytest.param("from pydantic import BaseModel as Model\nclass TestRecord(Model):", id="pydantic"),
+        pytest.param("from sqlmodel import SQLModel as Model\nclass TestRecord(Model):", id="sqlmodel"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("selection", "expected_order"),
+    [
+        pytest.param("class.builtin = []", None, id="default-layout"),
+        pytest.param('class.builtin = ["pytest", "..."]', "pytest", id="auto-layout"),
+        pytest.param('class.rules = [{match = {name = ["Test*"]}, use = "pytest"}]', "pytest", id="explicit-layout"),
+    ],
+)
+def test_fields_survive_layout_selection(
+    tmp_path: Path, header: str, selection: str, expected_order: str | None
+) -> None:
+    config = tmp_path / "ordnung.toml"
+    layout = '["class-variable", "field", "*"]'
+    config.write_text(f'sort = "name"\nclass.order = {layout}\nclass.orders.pytest.order = {layout}\n{selection}\n')
+    settings = read_config_file(config).resolve_for(tmp_path / "example.py").settings
+
+    for declarations in permutations(("zulu: int", "alpha: str", "shared: CV[int] = 1")):
+        body = "\n    ".join(declarations)
+        source = f"from typing import ClassVar as CV\n{header}\n    {body}\n".encode()
+
+        result = reorder(source, settings)
+        members = [pos for pos in result.placements if pos.owner is not None]
+
+        assert {pos.order_name for pos in members} == {expected_order}
+        assert {pos.member.name: pos.member.group for pos in members if isinstance(pos.member, GroupedMember)} == {
+            "alpha": "field",
+            "zulu": "field",
+            "shared": "class-variable",
+        }
+        assert [line.strip() for line in result.output.decode().splitlines() if line.startswith("    ")] == list(
+            declarations
+        )
+        assert reorder(result.output, settings).output == result.output

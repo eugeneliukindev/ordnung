@@ -1,0 +1,13 @@
+--- records.py
++++ records.py
+@@ -8,8 +8,8 @@
+ class OrderRecord(Base):
+     __tablename__ = "orders"
+
+-    label = "Order"
+-
+     id: Mapped[int] = mapped_column(primary_key=True)
+     price: Mapped[int]
+     quantity: Mapped[int]
++
++    label = "Order"

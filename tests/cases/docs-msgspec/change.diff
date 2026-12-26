@@ -1,0 +1,19 @@
+--- orders.py
++++ orders.py
+@@ -2,12 +2,12 @@
+
+
+ class Line(Struct):
+-    def total(self):
+-        return self.price * self.quantity
++    price: int
++    quantity: int
+
+     def __post_init__(self):
+         if self.quantity < 1:
+             raise ValueError("Invalid quantity")
+
+-    price: int
+-    quantity: int
++    def total(self):
++        return self.price * self.quantity

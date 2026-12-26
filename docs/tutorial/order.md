@@ -1,24 +1,8 @@
-# Choose an order
+# Member classification
 
-Use `module.order` for top-level definitions and `class.order` for members of an ordinary class.
-Each array reads from top to bottom.
-
-```toml
-[tool.ordnung.module]
-order = ["docstring", "import", "constant", "...", "name:main", "main-block"]
-
-[tool.ordnung.class]
-order = ["docstring", "attribute", "name:__init__", "property", "method", "*"]
-```
-
-## Extend or replace
-
-- `"..."` inserts inherited entries here. Entries you listed yourself keep their new positions.
-- `"*"` groups members that have no listed match. If omitted, these members go last.
-- `"name:main"` selects a name. Patterns such as `"name:create_*"` work too.
-
-The module keeps the preset's remaining groups. The class uses a complete replacement.
-A [named order](../advanced/orders.md) can take precedence over `class.order`.
+A declaration can have a specific kind such as `field` and appear as `attribute`
+in `ordnung groups`. The kind comes from the source and class context.
+The displayed group comes from the active order.
 
 ## Attributes and fields
 
@@ -38,30 +22,15 @@ annotation a specific role. Its generated constructor accepts `age` and skips `c
 | `LIMIT: int = 10` | `constant` | `field` |
 | `LIMIT: ClassVar[int] = 10` | `constant` | `constant` |
 
-The table shows the most specific kind of each declaration. `ordnung groups` reports
-the position selected by your configuration. The default class order puts fields in
-`attribute`. Compare these two orders.
+See [Built-in groups](built-in-groups.md#split-one-group) to give fields and shared state
+different positions in the same class.
 
-=== "Keep declarations together"
+## Name variants
 
-    ```toml
-    [tool.ordnung.class]
-    order = ["docstring", "attribute", "method", "*"]
-    ```
-
-    Even a dataclass field appears as `attribute` because that is its closest listed parent.
-
-=== "Separate shared state and fields"
-
-    ```toml
-    [tool.ordnung.class]
-    order = ["docstring", "constant", "class-variable", "field", "attribute", "method", "*"]
-    ```
-
-    Each listed subgroup gets its own position. Other declarations still use `attribute`.
-
-[Declaration order](../advanced/safety.md#declaration-order) can take precedence over either layout.
-See [how to read the output](../reference/cli.md#read-the-groups-report) for a worked example.
+A private variant accepts `_x` and `__x`. Classes also have mangled variants for `__x` only.
+When both variants are listed, `__x` belongs to the mangled group. A blank cell in the
+reference table means there is no separate variant for this kind. Integration-specific
+groups like `validator` belong to the [named order](../advanced/orders.md) that defines them.
 
 ## Private names
 
@@ -96,6 +65,3 @@ A special name such as `__len__` has its own group.
 Use `"private"` to collect remaining private names across kinds, including `_x_` and `__x`.
 Add `"mangled"` for a separate `__x` group. Explicit private variants take priority.
 Neither fallback is in the default preset.
-
-See the [complete module](../examples/module.md) and [class](../examples/class.md) group trees.
-To identify project-specific members, [define a group](custom-groups.md).

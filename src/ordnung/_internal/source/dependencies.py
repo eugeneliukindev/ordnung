@@ -7,7 +7,7 @@ import bisect
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.body import Dependency
+from ordnung._internal.ir.body import Dependency
 from ordnung._internal.source.parts import CodePart
 from ordnung._internal.source.scopes import Function, ScopeKind
 

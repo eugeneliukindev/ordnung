@@ -3,20 +3,16 @@
 Install the `lsp` extra for editors that connect to `ordnung server` over the
 [Language Server Protocol](https://microsoft.github.io/language-server-protocol/).
 
-```sh
+```sh { .copy }
 pip install "ordnung[lsp]"
 ```
 
-| In the editor | What ordnung does |
-| --- | --- |
-| Open, edit or save a file | Report ordering problems and unused or unknown directives |
-| Quick fix or "fix all" | Reorder the entire document |
-| Format document | Reorder the entire document |
+The server reports [diagnostics](../reference/diagnostics.md) when you open, edit or save valid
+Python. A quick fix, "fix all" and document formatting all reorder the entire buffer.
 
-The server uses the same configuration discovery and exclusions as `ordnung check`.
-It analyzes the current buffer, skips excluded files and waits for valid Python syntax.
-The server sends edits back to the editor. Configure Ruff or Black separately in the editor
-if you want additional formatting. The `formatter` setting applies to the CLI.
+The server follows [configuration discovery](../tutorial/configuration.md#find-the-active-configuration)
+and skips excluded files. Configure Ruff or Black separately in your editor.
+The [`formatter` setting](../reference/configuration.md#formatter) applies to the CLI.
 
 ## PyCharm and other JetBrains IDEs
 
@@ -32,11 +28,11 @@ if you want additional formatting. The `formatter` setting applies to the CLI.
 
 For Neovim 0.11 or newer, add this configuration to `init.lua`.
 
-```lua
+```lua { .copy }
 vim.lsp.config("ordnung", {
     cmd = { "ordnung", "server" },
     filetypes = { "python" },
-    root_markers = { "pyproject.toml", "ordnung.toml", ".git" },
+    root_markers = { "ordnung.toml", ".ordnung.toml", "pyproject.toml", ".git" },
 })
 vim.lsp.enable("ordnung")
 ```
@@ -47,7 +43,7 @@ vim.lsp.enable("ordnung")
 
 Add ordnung alongside your other Python language servers in `languages.toml`.
 
-```toml
+```toml { .copy }
 [language-server.ordnung]
 command = "ordnung"
 args = ["server"]
@@ -62,7 +58,7 @@ language-servers = ["ruff", "ordnung"]
 Use ordnung as an external formatter. It reads the buffer on stdin and returns the reordered
 text on stdout. Place it before Ruff to run both with one **Format** action.
 
-```json
+```json { .copy }
 {
   "languages": {
     "Python": {
@@ -80,14 +76,15 @@ text on stdout. Place it before Ruff to run both with one **Format** action.
 }
 ```
 
-`--stdin-filename` tells ordnung the path of the buffer, by which it finds its config and the files it excludes.
+`--stdin-filename` supplies the path for configuration discovery and per-file overrides.
+The editor sends the buffer over stdin and receives the result on stdout.
 
 ## VS Code and Cursor
 
 With the **Run on Save** extension, add a command to `settings.json`.
 Use this only for trusted projects because the extension runs a shell command.
 
-```json
+```json { .copy }
 {
   "emeraldwalk.runonsave": {
     "commands": [

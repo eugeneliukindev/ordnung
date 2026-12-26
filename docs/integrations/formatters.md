@@ -1,19 +1,31 @@
 # Ruff and Black
 
-```toml
-[tool.ordnung]
-formatter = "ruff"   # or "black" - "none" by default
-```
+=== "pyproject.toml"
 
+    ```toml { .copy }
+    [tool.ordnung]
+    formatter = "ruff"   # or "black" - "none" by default
+    ```
+
+=== "ordnung.toml / .ordnung.toml"
+
+    ```toml { .copy }
+    formatter = "ruff"   # or "black" - "none" by default
+    ```
+
+The [`formatter` setting](../reference/configuration.md#formatter) applies only to rewrites.
 `ordnung check` reports problems without changing the source. `ordnung check --fix` and `ordnung format`
 keep the spacing between members that move together. When moving a constant past a function, ordnung leaves
 the function's blank lines with the function. Assignments newly adjacent in the same group share a block.
 An optional formatter then formats each changed file.
 
+With `formatter = "none"`, `LIMIT=100` moves above `load` and its spacing stays intact.
+With `formatter = "ruff"`, Ruff also adjusts the spaces in the assignment and call.
+
 === "Before"
 
     <!-- fmt:off -->
-    ```python
+    ```python { .copy title="store.py" }
     def load(path):
         return Store( path )
 
@@ -22,23 +34,9 @@ An optional formatter then formats each changed file.
     ```
     <!-- fmt:on -->
 
-=== "none"
+=== "After"
 
-    <!-- fmt:off -->
-    ```python
-    LIMIT=100
-
-
-    def load(path):
-        return Store( path )
-    ```
-    <!-- fmt:on -->
-
-    The constant moves above the function. Its spacing stays unchanged.
-
-=== "ruff"
-
-    ```python
+    ```python title="store.py"
     LIMIT = 100
 
 
@@ -46,7 +44,21 @@ An optional formatter then formats each changed file.
         return Store(path)
     ```
 
-    The file ordnung changed goes through `ruff format`.
+=== "Diff"
+
+    ```diff title="ordnung format --formatter ruff --diff store.py"
+    --- store.py
+    +++ store.py
+    @@ -1,5 +1,5 @@
+    -def load(path):
+    -    return Store( path )
+    +LIMIT = 100
+
+
+    -LIMIT=100
+    +def load(path):
+    +    return Store(path)
+    ```
 
 Install `ordnung[ruff]` or `ordnung[black]` to make the formatter available alongside
 ordnung. Otherwise put its executable on `PATH`. Use `--formatter` to override the
@@ -59,7 +71,7 @@ reading any files. A formatter failure leaves that file unchanged and the run ex
 
 Run ordnung on generated migrations before the project formatter.
 
-```ini
+```ini { .copy }
 # alembic.ini
 [post_write_hooks]
 hooks = ordnung, ruff

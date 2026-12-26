@@ -14,6 +14,7 @@ from ordnung._internal.config.resolver import resolve
 from ordnung._internal.config.schema import Config
 from ordnung._internal.domain.order import Sort
 from ordnung._internal.source.file import TargetVersion
+from tests.docs import read_page
 
 FUNCTIONS = "def update():\n    pass\n\n\ndef create():\n    pass\n"
 KEYS = Path(__file__).parent.parent / "docs" / "reference" / "configuration.md"
@@ -46,12 +47,29 @@ def test_config_below_replaces_one_above(project: Path) -> None:
     assert sort is Sort.SOURCE
 
 
-def test_ordnung_toml_wins_over_pyproject(project: Path) -> None:
-    (project / "ordnung.toml").write_text('sort = "source"\n')
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        pytest.param((".ordnung.toml",), Sort.CALLS, id="hidden-before-pyproject"),
+        pytest.param((".ordnung.toml", "ordnung.toml"), Sort.SOURCE, id="standalone-before-hidden"),
+    ],
+)
+def test_configuration_priority_in_one_directory(project: Path, names: tuple[str, ...], expected: Sort) -> None:
+    for name in names:
+        (project / name).write_text('sort = "calls"\n' if name.startswith(".") else 'sort = "source"\n')
 
     sort = _sort_of(project / "top.py")
 
-    assert sort is Sort.SOURCE
+    assert sort is expected
+
+
+def test_nearer_hidden_configuration_takes_precedence(project: Path) -> None:
+    (project / "ordnung.toml").write_text('sort = "source"\n')
+    (project / "sub" / ".ordnung.toml").write_text('sort = "calls"\n')
+
+    sort = _sort_of(project / "sub" / "low.py")
+
+    assert sort is Sort.CALLS
 
 
 def test_pyproject_without_table_of_ordnung_is_passed_over(project: Path) -> None:
@@ -371,9 +389,12 @@ def test_target_version_set_wins_over_requires_python(project: Path) -> None:
     assert _settings(result).target_version is TargetVersion.PY313
 
 
-def test_target_version_comes_from_pyproject_beside_ordnung_toml(project: Path) -> None:
+@pytest.mark.parametrize(
+    "filename", [pytest.param("ordnung.toml", id="standalone"), pytest.param(".ordnung.toml", id="hidden")]
+)
+def test_target_version_comes_from_pyproject_beside_ordnung_toml(project: Path, filename: str) -> None:
     (project / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.14"\n')
-    (project / "ordnung.toml").write_text('sort = "name"\n')
+    (project / filename).write_text('sort = "name"\n')
 
     result = _run("check", "--show-settings", "top.py")
 
@@ -536,12 +557,28 @@ def test_show_settings_prints_settings_as_toml() -> None:
 
 
 def test_defaults_are_those_of_docs() -> None:
-    block = re.search(r"#+ The default config\n.*?```toml\n(?P<toml>.*?)```", KEYS.read_text(), re.DOTALL)
+    block = re.search(r"#+ The default config\n.*?```toml\n(?P<toml>.*?)```", read_page(KEYS), re.DOTALL)
     assert block is not None
 
     documented = msgspec.convert(tomllib.loads(block["toml"])["tool"]["ordnung"], Config)
 
-    assert resolve(documented) == resolve(Config())
+    assert documented == Config()
+
+
+def test_configuration_tabs_describe_the_same_settings() -> None:
+    tabs = re.compile(
+        r'=== "pyproject\.toml"\n\n    ```toml\n(.*?)    ```\n\n'
+        r'=== "ordnung\.toml / \.ordnung\.toml"\n\n    ```toml\n(.*?)    ```',
+        re.DOTALL,
+    )
+
+    for path in KEYS.parent.parent.rglob("*.md"):
+        page = read_page(path)
+        pairs = tabs.findall(page)
+
+        assert len(pairs) == page.count('=== "pyproject.toml"'), path
+        for project, standalone in pairs:
+            assert tomllib.loads(project)["tool"]["ordnung"] == tomllib.loads(standalone), path
 
 
 def test_all_documented_configs_load(tmp_path: Path) -> None:
@@ -549,7 +586,8 @@ def test_all_documented_configs_load(tmp_path: Path) -> None:
     pages = [*sorted(docs.rglob("*.md")), docs.parent / "README.md"]
 
     for page in pages:
-        for block in re.findall(r"^[ \t]*```toml\n(.*?)^[ \t]*```", page.read_text(), re.MULTILINE | re.DOTALL):
+        document_text = read_page(page)
+        for block in re.findall(r"^[ \t]*```toml\n(.*?)^[ \t]*```", document_text, re.MULTILINE | re.DOTALL):
             config = textwrap.dedent(block)
             document = tomllib.loads(config)
             if "language-server" in document:

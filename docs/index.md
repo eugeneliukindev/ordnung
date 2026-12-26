@@ -1,46 +1,48 @@
----
-title: ordnung
----
-
-<div class="ordnung-hero" markdown>
-
-![ordnung](images/logo.svg){ .ordnung-hero__logo width="148" height="148" }
-
 # ordnung
 
-<p class="ordnung-hero__tagline">Put Python module and class members in a predictable order.</p>
+ordnung checks and fixes the order of declarations in Python modules and classes.
+Use it to keep constructors above other methods, group factory methods together or
+put test setup before tests.
 
-[Try it on one file](tutorial/first-steps.md){ .md-button .md-button--primary }
-[Explore the examples](examples/index.md){ .md-button }
+## Preview a change
 
-</div>
+Run this on an existing Python file. Replace `orders.py` with its path.
 
-The default order puts class attributes above methods. Preview the change with
-`ordnung check --diff orders.py`.
-
-```diff
- class Order:
-+    price: int
-+    quantity: int
-+
-     def total(self):
-         return self.price * self.quantity
--
--    price: int
--    quantity: int
+```sh { .copy }
+uvx ordnung format --diff orders.py
 ```
 
-Run `ordnung groups orders.py` to see how each member was classified.
-Use `ordnung format orders.py` to apply the change.
+For example, the default order moves the method below the fields it uses.
 
-## Choose a starting point
+=== "Before"
 
-- **New project** - [Use the default preset](reference/presets.md) without a configuration file.
-- **Existing convention** - [Change a few groups](tutorial/order.md) and keep the rest of the preset.
-- **Class declarations** - [Compare ordinary attributes, model fields and class variables](tutorial/order.md#attributes-and-fields).
-- **Framework models** - [Choose an integration](examples/index.md#built-in-class-orders) or
-  [match your own base class](advanced/orders.md).
-- **Existing installation** - [Migrate from 0.5](advanced/migration.md) before upgrading.
+    <!-- fmt:off -->
+    ```python { .copy title="orders.py" }
+    --8<-- "docs-overview/input.py"
+    ```
+    <!-- fmt:on -->
 
-ordnung reads Python source without importing your project. It preserves field order and
-import-time dependencies it can identify. Review the [safety limits](advanced/safety.md) before a project-wide change.
+=== "After"
+
+    <!-- fmt:off -->
+    ```python title="orders.py" hl_lines="5 6"
+    --8<-- "docs-overview/expected.py"
+    ```
+    <!-- fmt:on -->
+
+=== "Diff"
+
+    ```diff title="ordnung format --diff orders.py"
+    --8<-- "docs-overview/change.diff"
+    ```
+
+A preview leaves the file untouched. Use `ordnung check` to report violations and
+`ordnung format` to apply the changes. ordnung reads source without importing your project.
+
+## Where to start
+
+- [Install ordnung](installation.md) and [follow the tutorial](tutorial/first-steps.md) to check a small shop project.
+- [Understand the order](tutorial/how-it-works.md) or [investigate an unexpected result](help/faq.md).
+- [Choose a preset](reference/presets.md), [use built-in groups](tutorial/built-in-groups.md) or [define a custom group](tutorial/custom-groups.md).
+- [Find a framework](examples/index.md) or [use ordnung alongside Ruff or Black](integrations/formatters.md).
+- [Look up a setting](reference/configuration.md) or [check a diagnostic code](reference/diagnostics.md).

@@ -6,8 +6,8 @@ import ast
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.body import Owner
-from ordnung._internal.domain.member import Member, Statement
+from ordnung._internal.ir.body import Owner
+from ordnung._internal.ir.member import Member, Statement
 from ordnung._internal.source.annotations import Declarations, read_annotation
 from ordnung._internal.source.scopes import dotted_name
 

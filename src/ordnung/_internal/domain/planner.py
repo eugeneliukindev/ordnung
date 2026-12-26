@@ -5,16 +5,27 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.member import Member
 from ordnung._internal.domain.order import RankedMember
 from ordnung._internal.domain.plan import Plan
 from ordnung._internal.domain.rules import safety_rules
 from ordnung._internal.domain.sorting import topological_sort
+from ordnung._internal.ir.member import Member
 
 if TYPE_CHECKING:
-    from ordnung._internal.domain.body import Body
     from ordnung._internal.domain.conditions import Condition
     from ordnung._internal.domain.order import ClassOrderSelector, Order
+    from ordnung._internal.domain.rules import Constraint
+    from ordnung._internal.ir.body import Body
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Analysis:
+    """A classified body, its preferred order and the constraints that take precedence."""
+
+    body: Body
+    order: Order
+    order_name: str | None
+    constraints: tuple[Constraint, ...]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -28,8 +39,8 @@ class Planner:
     # a class whose base registers its subclasses in order
     registering_bases: Condition
 
-    def plan(self, body: Body) -> Plan:
-        """The plan of a body, its classes and the members that depend on each other at import kept apart."""
+    def analyze(self, body: Body) -> Analysis:
+        """Resolve the layout and apply safety rules to the same classified declarations."""
         rules = safety_rules(body.kind, registers=self.registers, registering_bases=self.registering_bases)
         order = self.module_order
         order_name = None
@@ -41,16 +52,27 @@ class Planner:
             order = layout.order
             order_name = layout.name
 
-        ranks = tuple(
-            RankedMember(part.content, order.rank(part.content)) if isinstance(part.content, Member) else part.content
-            for part in body.parts
+        return Analysis(
+            body=body,
+            order=order,
+            order_name=order_name,
+            constraints=tuple(constraint for rule in rules for constraint in rule(body)),
         )
-        constraints = tuple(constraint for rule in rules for constraint in rule(body))
+
+    def plan(self, body: Body) -> Plan:
+        """Rank declarations by preference and find a permutation that respects all constraints."""
+        analysis = self.analyze(body)
+        ranks = tuple(
+            RankedMember(part.content, analysis.order.rank(part.content))
+            if isinstance(part.content, Member)
+            else part.content
+            for part in analysis.body.parts
+        )
 
         return Plan(
-            body=body,
+            body=analysis.body,
             ranks=ranks,
-            constraints=constraints,
-            order_name=order_name,
-            permutation=tuple(topological_sort(ranks, constraints, body.reads)),
+            constraints=analysis.constraints,
+            order_name=analysis.order_name,
+            permutation=tuple(topological_sort(ranks, analysis.constraints, analysis.body.reads)),
         )

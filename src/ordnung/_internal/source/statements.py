@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from itertools import takewhile
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.member import Statement
+from ordnung._internal.ir.member import Statement
 from ordnung._internal.source.annotations import Declarations
 from ordnung._internal.source.comments import is_noqa
 from ordnung._internal.source.members import MemberReader, bound_names, statement_of
@@ -20,9 +20,9 @@ from ordnung._internal.source.scopes import Function
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
-    from ordnung._internal.domain.body import Owner
     from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.member import Member
+    from ordnung._internal.ir.body import Owner
+    from ordnung._internal.ir.member import Member
     from ordnung._internal.source.lines import SourceLines
     from ordnung._internal.source.members import Statements
     from ordnung._internal.source.scopes import Definition, Scope, Scopes

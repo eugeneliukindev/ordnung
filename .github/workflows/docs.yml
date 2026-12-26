@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          persist-credentials: false  # nothing pushes back to the repository
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           sync: --group docs
@@ -24,13 +25,14 @@ jobs:
       - name: Check the links
         run: just docs-links
       - uses: actions/upload-pages-artifact@v5.0.0
-        if: github.event_name == 'push'
+        if: github.event_name == 'release'
         with:
           path: site
 
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name == 'release'
     needs: build
+    concurrency: github-pages
     permissions:
       pages: write
       id-token: write

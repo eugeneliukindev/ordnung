@@ -13,8 +13,9 @@ from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, override
 
-from ordnung._internal.domain.body import BodyKind
 from ordnung._internal.domain.conditions import (
+    REFERS_TO_MEMBER,
+    UPPERCASE,
     Annotated,
     Assigned,
     Condition,
@@ -23,17 +24,16 @@ from ordnung._internal.domain.conditions import (
     Is,
     Metaclass,
     Named,
-    RefersToMember,
     RoleIs,
-    UpperCase,
     Visible,
 )
-from ordnung._internal.domain.member import MemberRole, Statement, Visibility
+from ordnung._internal.ir.body import BodyKind
+from ordnung._internal.ir.member import MemberRole, Statement, Visibility
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from ordnung._internal.domain.member import Member
+    from ordnung._internal.ir.member import Member
 
 
 _FINAL = Annotated("typing*.Final")
@@ -121,8 +121,8 @@ _TYPE_PARAMETER = BuiltinGroup(
 )
 _NEW_TYPE = BuiltinGroup(name="new-type", parent=_TYPE_ALIAS, condition=Assigned("typing*.NewType"))
 
-_MODULE_CONSTANT = BuiltinGroup(name="constant", parent=_MODULE_VARIABLE, condition=UpperCase() | _FINAL)
-_ALIAS = BuiltinGroup(name="alias", parent=_MODULE_VARIABLE, condition=Is(Statement.ASSIGNMENT) & RefersToMember())
+_MODULE_CONSTANT = BuiltinGroup(name="constant", parent=_MODULE_VARIABLE, condition=UPPERCASE | _FINAL)
+_ALIAS = BuiltinGroup(name="alias", parent=_MODULE_VARIABLE, condition=Is(Statement.ASSIGNMENT) & REFERS_TO_MEMBER)
 LOGGER = BuiltinGroup(
     name="logger",
     parent=_MODULE_VARIABLE,
@@ -267,7 +267,7 @@ MODULE_GROUPS = (
 _SPECIAL = Visible(Visibility.DUNDER, Visibility.SUNDER)
 IS_FIELD = RoleIs(MemberRole.FIELD)
 IS_ENUM_MEMBER = RoleIs(MemberRole.ENUM_MEMBER)
-_IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | RefersToMember())
+_IS_METHOD_ASSIGNED = Is(Statement.ASSIGNMENT) & (Assigned(*_PROPERTY) | REFERS_TO_MEMBER)
 
 _ATTRIBUTE = BuiltinGroup(
     name="attribute",
@@ -283,7 +283,7 @@ _SUNDER_VARIABLE = BuiltinGroup(
     condition=Visible(Visibility.SUNDER),
     variant_of=_CLASS_DUNDER_VARIABLE,
 )
-_IS_CONSTANT = (UpperCase() | _FINAL) & ~IS_FIELD & ~IS_ENUM_MEMBER & ~_SPECIAL
+_IS_CONSTANT = (UPPERCASE | _FINAL) & ~IS_FIELD & ~IS_ENUM_MEMBER & ~_SPECIAL
 _CLASS_VARIABLE = BuiltinGroup(
     name="class-variable", parent=_ATTRIBUTE, condition=RoleIs(MemberRole.CLASS_VARIABLE) & ~_IS_CONSTANT
 )
@@ -337,7 +337,7 @@ _PROPERTY_KIND = BuiltinGroup(name="property", parent=_METHOD, condition=Decorat
 _CLASSMETHOD = BuiltinGroup(name="classmethod", parent=_METHOD, condition=DecoratedBy("classmethod"))
 _STATICMETHOD = BuiltinGroup(name="staticmethod", parent=_METHOD, condition=DecoratedBy("staticmethod"))
 _ABSTRACT_METHOD = BuiltinGroup(name="abstract-method", parent=_METHOD, condition=DecoratedBy("abc.abstractmethod"))
-_METHOD_ALIAS = BuiltinGroup(name="method-alias", parent=_METHOD, condition=Is(Statement.ASSIGNMENT) & RefersToMember())
+_METHOD_ALIAS = BuiltinGroup(name="method-alias", parent=_METHOD, condition=Is(Statement.ASSIGNMENT) & REFERS_TO_MEMBER)
 _FIXTURE_METHOD = BuiltinGroup(name="fixture", parent=_METHOD, condition=_FIXTURE)
 _TEST_METHOD = BuiltinGroup(name="test", parent=_METHOD, condition=Named("test*"))
 _OVERRIDE = BuiltinGroup(name="override", parent=_METHOD, condition=DecoratedBy("typing*.override"))
