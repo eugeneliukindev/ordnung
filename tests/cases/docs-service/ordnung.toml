@@ -1,0 +1,6 @@
+[class.orders.service]
+order = ["docstring", "attribute", "name:submit", "..."]
+
+[[class.rules]]
+match = { name = ["*Service"] }
+use = "service"

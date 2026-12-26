@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-PRESETS = ("ordnung", "pep8", "cce")
+PRESETS = ("ordnung", "minimal", "cce")
 # a module of each library that imports, imports again after the reorder: each walked from the top
 _IMPORT_ALL = """
 import importlib, json, pkgutil, sys

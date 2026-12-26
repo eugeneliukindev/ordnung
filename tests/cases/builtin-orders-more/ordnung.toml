@@ -1,1 +1,1 @@
-class.builtin = ["pydantic", "sqlalchemy", "unittest"]
+class.builtin = ["...", "sqlalchemy"]

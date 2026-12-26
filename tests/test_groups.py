@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import replace
 from textwrap import dedent
-from typing import TYPE_CHECKING
 
 import pytest
 
 from ordnung._internal.domain.groups import CLASS_GROUPS, MODULE_GROUPS, BuiltinGroup, classify
+from ordnung._internal.domain.semantics import FieldSemantics
+from ordnung._internal.integrations import BUILTIN_ORDERS, BuiltinOrder
+from ordnung._internal.ir.body import Owner
+from ordnung._internal.ir.member import Member, Statement
+from ordnung._internal.source.annotations import Declarations
 from ordnung._internal.source.members import MemberReader, bound_names
 from ordnung._internal.source.scopes import Scopes
-
-if TYPE_CHECKING:
-    from ordnung._internal.domain.member import Member
 
 
 @pytest.mark.parametrize(
@@ -33,7 +33,9 @@ if TYPE_CHECKING:
             id="import-block-of-an-extra",
         ),
         pytest.param("__all__ = ['f']", {"dunder-variable"}, id="dunder-variable"),
-        pytest.param("from typing import TypeVar\nT = TypeVar('T')", {"type-var", "constant"}, id="type-var"),
+        pytest.param(
+            "from typing import TypeVar\nT = TypeVar('T')", {"type-parameter", "constant"}, id="type-parameter"
+        ),
         pytest.param("type Pair = tuple[int, int]", {"type-alias"}, id="type-statement"),
         pytest.param("import typing as t\nMaybe = t.Optional[int]", {"type-alias"}, id="type-alias-by-value"),
         pytest.param("from typing import NewType\nUserId = NewType('UserId', int)", {"new-type"}, id="new-type"),
@@ -104,16 +106,16 @@ def test_member_of_module_gets_its_group(source: str, expected: set[str]) -> Non
     ("body", "expected"),
     [
         pytest.param('"""The class."""', {"docstring"}, id="docstring"),
-        pytest.param("name: str", {"field"}, id="field"),
-        pytest.param("name: str = ''", {"field"}, id="field-with-default"),
+        pytest.param("name: str", {"attribute"}, id="field"),
+        pytest.param("name: str = ''", {"attribute"}, id="field-with-default"),
         pytest.param("from typing import ClassVar\nregistry: ClassVar[dict] = {}", {"class-variable"}, id="class-var"),
-        pytest.param("objects = Manager()", {"class-variable"}, id="class-variable"),
+        pytest.param("objects = Manager()", {"attribute"}, id="attribute"),
         pytest.param("__slots__ = ('name',)", {"dunder-variable"}, id="dunder-variable"),
         pytest.param("TIMEOUT = 10", {"constant"}, id="constant"),
         pytest.param("class Meta: ...", {"nested-class"}, id="nested-class"),
         pytest.param("def save(self): ...", {"method"}, id="method"),
         pytest.param("def __call__(self): ...", {"dunder-method"}, id="dunder-method"),
-        pytest.param("def __init__(self): ...", {"lifecycle"}, id="lifecycle"),
+        pytest.param("def __init__(self): ...", {"initialization"}, id="initialization"),
         pytest.param("def __rshift__(self, other): ...", {"operator"}, id="operator"),
         pytest.param("async def __aexit__(self, *_): ...", {"context-manager"}, id="context-manager"),
         pytest.param("@property\ndef title(self): ...", {"property"}, id="property"),
@@ -136,8 +138,8 @@ def test_member_of_module_gets_its_group(source: str, expected: set[str]) -> Non
             {"abstract-method", "classmethod"},
             id="on-two-branches",
         ),
-        pytest.param("x = 1\ny = x + 1", {"class-variable"}, id="plain-assignment"),
-        pytest.param('name: "not ( python"', {"field"}, id="quoted-annotation-of-no-python"),
+        pytest.param("x = 1\ny = x + 1", {"attribute"}, id="plain-assignment"),
+        pytest.param('name: "not ( python"', {"attribute"}, id="quoted-annotation-of-no-python"),
         pytest.param(
             'from typing import ClassVar\nregistry: "ClassVar[dict]" = {}', {"class-variable"}, id="quoted-class-var"
         ),
@@ -162,13 +164,13 @@ def test_member_of_class_gets_its_group(body: str, expected: set[str]) -> None:
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
-        pytest.param("RED = 1", {"field"}, id="member"),
+        pytest.param("RED = 1", {"enum-member"}, id="member"),
         pytest.param("_ignore_ = ['x']", {"sunder-variable"}, id="sunder-variable"),
         pytest.param("@classmethod\ndef _missing_(cls, value): ...", {"classmethod", "sunder-method"}, id="sunder"),
     ],
 )
-def test_assignment_in_enum_is_field(body: str, expected: set[str]) -> None:
-    member = _last_member(_in_class(body), in_class=True, assignments_are_fields=True)
+def test_member_of_enum_gets_its_group(body: str, expected: set[str]) -> None:
+    member = _last_member(_in_class(body), in_class=True, model=BuiltinOrder.ENUM)
 
     groups = classify(member, CLASS_GROUPS)
 
@@ -194,7 +196,7 @@ def _in_class(body: str) -> str:
     return "\n".join([*imports, "class C:", *members])
 
 
-def _last_member(source: str, *, in_class: bool, assignments_are_fields: bool = False) -> Member:
+def _last_member(source: str, *, in_class: bool, model: BuiltinOrder | None = None) -> Member:
     """The member of the last statement of a module, or of the last class of it."""
     module = ast.parse(dedent(source))
     scopes = Scopes(module)
@@ -205,10 +207,17 @@ def _last_member(source: str, *, in_class: bool, assignments_are_fields: bool = 
         body, scope = last.body, scopes.of_class[last]
 
     reader = MemberReader(
+        declarations=Declarations(module, scopes),
         qualified_names=lambda node, line: scopes.qualified_names(node, scope, line=line),
         member_names=frozenset(name for statement in body for name in bound_names((statement,))),
     )
-    return replace(reader.member_of((body[-1],)), assignments_are_fields=assignments_are_fields)
+    member = reader.member_of((body[-1],))
+    if not in_class:
+        return member
+
+    semantics = BUILTIN_ORDERS[model].semantics if model else None
+    owner = Owner(name="C", line=1, member=Member(statement=Statement.CLASS))
+    return (semantics or FieldSemantics()).classify(owner, member)
 
 
 def _names(groups: frozenset[BuiltinGroup]) -> set[str]:

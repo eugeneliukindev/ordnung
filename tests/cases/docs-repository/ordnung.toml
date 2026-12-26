@@ -1,0 +1,11 @@
+[class.orders.repository]
+groups.reads = { kind = ["method"], name = ["get*", "list*"] }
+order = ["docstring", "attribute", "name:__init__", "reads", "..."]
+
+[[class.rules]]
+match = { name = ["*Repository"] }
+use = "repository"
+
+[[class.rules]]
+match = { base = ["app.db.Store"] }
+use = "repository"

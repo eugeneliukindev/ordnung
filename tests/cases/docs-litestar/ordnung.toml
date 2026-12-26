@@ -1,0 +1,7 @@
+[class.orders.controller]
+groups.routes = { decorator = ["litestar.get", "litestar.post"] }
+order = ["docstring", "attribute", "routes", "..."]
+
+[[class.rules]]
+match = { base = ["litestar.Controller"] }
+use = "controller"

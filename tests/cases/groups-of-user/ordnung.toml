@@ -1,5 +1,5 @@
 [class]
-group-order = [
+order = [
     "bases",
     "managers",
     "name:setup_method",
@@ -18,6 +18,6 @@ tests = { kind = ["method"], name = ["test_*"], sort = "name" }
 handlers = { name = ["on_*"], async = true }
 sync-handlers = { name = ["on_*"], async = false }
 private-properties = { kind = ["property"], visibility = ["private"] }
-managers = { kind = ["class-variable"], value = ["*Manager"] }
+managers = { kind = ["attribute"], value = ["*Manager"] }
 bases = { kind = ["nested-class"], base = ["*Base"] }
 untyped = { annotation = ["typing.Any"] }

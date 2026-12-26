@@ -1,0 +1,16 @@
+--- orders.py
++++ orders.py
+@@ -4,9 +4,9 @@
+         self.customer = customer
+
+     @classmethod
++    def from_csv(cls, line):
++        return cls(*line.split(","))
++
++    @classmethod
+     def empty(cls):
+         return cls()
+-
+-    @classmethod
+-    def from_csv(cls, line):
+-        return cls(*line.split(","))

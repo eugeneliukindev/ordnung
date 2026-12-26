@@ -1,0 +1,14 @@
+--- orders.py
++++ orders.py
+@@ -3,8 +3,8 @@
+
+ @define
+ class Line:
++    price: int
++    quantity: int = field(default=1)
++
+     def total(self):
+         return self.price * self.quantity
+-
+-    price: int
+-    quantity: int = field(default=1)

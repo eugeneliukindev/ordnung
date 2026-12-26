@@ -7,26 +7,25 @@ import codecs
 import sys
 import warnings
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Self, override
 
-from ordnung._internal.domain.body import Barrier, Body, Owner, Part
-from ordnung._internal.source.code_parts import CodePart, join, split
-from ordnung._internal.source.comments import skips_file
+from ordnung._internal.ir.body import Barrier, Body, Owner, Part
+from ordnung._internal.source.comments import Pragma, parse_pragma, skips_file
+from ordnung._internal.source.dependencies import PartReads
 from ordnung._internal.source.lines import SourceLines
-from ordnung._internal.source.names import PartReads
+from ordnung._internal.source.parts import CodePart, join, split
 from ordnung._internal.source.scopes import Scopes
 from ordnung._internal.source.statements import body_spans, imports_lazy_annotations
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import Generator, Iterator, Sequence
 
     from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.planner import Plan
-    from ordnung._internal.source.code_parts import CodeSection, SectionComments
-    from ordnung._internal.source.lines import Comment
+    from ordnung._internal.domain.plan import Plan
+    from ordnung._internal.source.parts import CodeSection, SectionComments
     from ordnung._internal.source.statements import BodySpans, Span
 
 
@@ -35,7 +34,7 @@ _READING_RECURSION_LIMIT = 20_000
 
 
 class SourceError(Exception):
-    """The source is no Python that `ast` can read."""
+    """Python could not parse the source."""
 
     def __init__(self, line: int, column: int, reason: str) -> None:
         """Take where the source fails to parse, the line from 1 and the column from 0, and why."""
@@ -52,7 +51,7 @@ class SourceError(Exception):
 
 
 class UnexpectedChangeError(Exception):
-    """The module written holds more than its parts moved: a bug of ordnung, the file must not be written."""
+    """Reordering changed the source beyond the allowed moves. Abort before writing."""
 
 
 class TargetVersion(StrEnum):
@@ -103,25 +102,39 @@ class SourceFile:
         `registers` matches a function whose decorator may read its signature as it registers it.
         Raises `SourceError` for a source `ast` cannot read.
         """
-        if skips_file(source):
-            return cls(source, None, ())
-
         bom = codecs.BOM_UTF8 if source.startswith(codecs.BOM_UTF8) else b""
         with _deep_recursion():
-            module, lines = _parse(source.removeprefix(bom))
+            try:
+                module, lines = _parse(source.removeprefix(bom))
+            except SourceError:
+                if skips_file(source.removeprefix(bom)):
+                    return cls(source, None, ())
+                raise
+
+            if any(
+                lines.is_between(comment.line) and parse_pragma(comment.text) == Pragma.SKIP_FILE
+                for comment in lines.comments
+            ):
+                return cls(source, None, ())
+
             scopes = Scopes(module)
-            eager_annotations = not target_version.lazy_annotations and not imports_lazy_annotations(module)
+            postponed = imports_lazy_annotations(module)
+            eager_annotations = not target_version.lazy_annotations and not postponed
             read = [
                 _read_body(body, scopes, section_comments=section_comments, eager_annotations=eager_annotations)
-                for body in body_spans(module, lines, scopes, registers=registers)
+                for body in body_spans(module, lines, scopes, registers=registers, postponed=postponed)
             ]
         return cls(source, lines, read, bom)
 
-    def without(self, comment: Comment) -> bytes:
-        """The source with one of its `comments` taken out of its line, as if it was never written."""
-        if self._lines is None:  # pragma: no cover  # a source with comments is one read
-            raise AssertionError(comment)
-        return self._bom + self._lines.without(comment)
+    def without_noqa(self, lines: set[int]) -> Iterator[tuple[int, int, Body]]:
+        """Yield each line, body index and body that would change if that one noqa were removed.
+
+        Removing a naming comment only lifts a barrier. All parts, scopes and dependency indices stay valid.
+        A second suppression or an independent barrier keeps the part fixed.
+        """
+        for index, read in enumerate(self._read):
+            for line, body in read.without_noqa(lines):
+                yield line, index, body
 
     def write(self, plans: Sequence[Plan]) -> bytes:
         """The source with the parts of each body in the permutation of its plan, one plan for each of `bodies`.
@@ -154,6 +167,18 @@ class _ReadBody:
     first: int
     # the last line of its parts; the comments that end it, after them, stay where they are
     last: int
+
+    def without_noqa(self, lines: set[int]) -> Iterator[tuple[int, Body]]:
+        """Restore one member at a time, keeping all other barriers intact."""
+        for position, part in enumerate(self.code_parts):
+            if not isinstance(part, CodePart) or part.fixed:
+                continue
+
+            suppressed = part.noqa_lines
+            if len(suppressed) == 1 and suppressed[0] in lines:
+                parts = list(self.body.parts)
+                parts[position] = replace(parts[position], content=part.spans[0].member)
+                yield suppressed[0], replace(self.body, parts=tuple(parts))
 
 
 class _Writer:
@@ -218,7 +243,8 @@ def _parse(text: bytes) -> tuple[ast.Module, SourceLines]:
 
     Raises `SourceError` for a source `ast` cannot read.
     """
-    ended = text if not text or text.endswith((b"\n", b"\r")) else b"".join((text, b"\n"))
+    newline = b"\r\n" if text.partition(b"\n")[0].endswith(b"\r") else b"\n"
+    ended = text if not text or text.endswith((b"\n", b"\r")) else text + newline
     try:
         return _parse_quietly(ended), SourceLines(ended)
     except SyntaxError as error:
@@ -260,11 +286,11 @@ def _part_of(code_parts: Sequence[CodePart | CodeSection], index: int) -> Part:
         # a section heads the part right below it
         below = code_parts[index + 1]
         line = below.spans[0].line if isinstance(below, CodePart) else 0
-        return Part(holds=Barrier.SECTION, line=line, column=0)
+        return Part(content=Barrier.SECTION, line=line, column=0)
 
     span = code_part.spans[0]
-    holds = Barrier.CODE if code_part.is_barrier else span.member
-    return Part(holds=holds, line=span.line, column=span.column)
+    content = Barrier.CODE if code_part.fixed or code_part.noqa_lines else span.member
+    return Part(content=content, line=span.line, column=span.column)
 
 
 def _receivers(owner: Owner | None) -> frozenset[str]:

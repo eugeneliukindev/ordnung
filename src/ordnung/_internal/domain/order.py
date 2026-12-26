@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from ordnung._internal.domain.groups import BuiltinGroup, classify
-from ordnung._internal.domain.member import Visibility
+from ordnung._internal.domain.semantics import ClassSemantics, FieldSemantics
+from ordnung._internal.ir.member import Visibility
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from ordnung._internal.domain.conditions import Condition
-    from ordnung._internal.domain.member import Member
+    from ordnung._internal.domain.semantics import PlainAssignments
+    from ordnung._internal.ir.member import Member
 
 
 type Entry = BuiltinGroup | UserGroup | AnyPrivate | Rest
@@ -73,6 +75,28 @@ class Rank:
     entry_index: int
     group: str
     sort: Sort
+
+
+@dataclass(frozen=True, slots=True)
+class GroupedMember:
+    """A member by its name and the name of its group."""
+
+    # empty for a block with no name, such as `if TYPE_CHECKING:`
+    name: str
+    group: str
+
+
+@dataclass(frozen=True, slots=True)
+class RankedMember:
+    """A member that may move, with the entry its group gives it."""
+
+    member: Member
+    rank: Rank
+
+    @property
+    def grouped(self) -> GroupedMember:
+        """The member by its name and its group."""
+        return GroupedMember(self.member.name, self.rank.group)
 
 
 class Order:
@@ -157,20 +181,35 @@ class Order:
 class ClassOrder:
     """An order of the members of the classes its `match` matches, and what an assignment with no annotation is in it."""
 
-    # the name of a class order of `class.overrides` or `class.builtin`; `None` for `class.group-order`
+    # the name of a class order of `class.rules` or `class.builtin`; `None` for `class.order`
     name: str | None
     match: Condition
     order: Order
-    assignments_are_fields: bool
+    plain_assignments: PlainAssignments | None
+    semantics: ClassSemantics | None = None
+    automatic: bool = False
+
+    def matches(self, member: Member, inherited: Member) -> bool:
+        """Only automatic integrations follow known local base classes."""
+        return self.match.matches(inherited if self.automatic else member)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ClassOrders:
+class ClassOrderSelector:
     """The class orders, tried in turn, and the default for a class none matches."""
 
     orders: tuple[ClassOrder, ...]
     default: ClassOrder
+    models: tuple[tuple[Condition, ClassSemantics], ...]
 
-    def order_for(self, member: Member) -> ClassOrder:
-        """The order of a class, by the class itself as a member: the first that matches, else the default."""
-        return next((order for order in self.orders if order.match.matches(member)), self.default)
+    def select(self, member: Member) -> tuple[ClassOrder, ClassSemantics]:
+        """Resolve placement separately from the model's attribute semantics."""
+        inherited = replace(member, bases=member.bases | member.ancestors) if member.ancestors else member
+        selected = next(
+            (order for order in self.orders if order.matches(member, inherited)),
+            self.default,
+        )
+
+        # A test layout or a custom rule must never hide an actual model, especially an enum.
+        semantics = next((model for match, model in self.models if match.matches(inherited)), selected.semantics)
+        return selected, semantics or FieldSemantics()

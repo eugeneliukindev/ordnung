@@ -1,3 +1,6 @@
-[[class.overrides]]
+[class.orders.custom]
+order = ["*"]
+
+[[class.rules]]
 match = { metaclass = ["myorm.ModelMeta"] }
-group-order = ["*"]
+use = "custom"

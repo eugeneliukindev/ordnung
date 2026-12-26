@@ -1,4 +1,4 @@
-"""The presets and the built-in orders of classes ordnung ships, as tables of the config."""
+"""Starting orders for modules and classes."""
 
 from __future__ import annotations
 
@@ -6,31 +6,29 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ordnung._internal.config.schema import (
-    BuiltinOrder,
-    ClassOrderTable,
-    ClassTable,
-    GroupTable,
-    MatchTable,
-    ModuleTable,
-    PlainAssignments,
+    ClassConfig,
+    OrderConfig,
     Preset,
 )
+from ordnung._internal.integrations import DATA_ORDER, BuiltinOrder
+from ordnung._internal.layout import GroupConfig
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-_INIT = GroupTable(name=("__init_subclass__", "__new__", "__init__", "__post_init__", "__call__", "__await__"))
 _HEAD = ("docstring", "future-import", "dunder-variable", "import")
 _MODULE_ORDER = (
     *_HEAD,
+    "type-checking",
     "logger",
-    "type-var",
+    "type-parameter",
+    "new-type",
     "type-alias",
     "constant",
     "variable",
+    "exception",
     "protocol",
     "abstract-class",
-    "exception",
     "enum",
     "typed-dict",
     "named-tuple",
@@ -43,74 +41,54 @@ _MODULE_ORDER = (
 )
 
 
-# one group of each name for pytest and unittest alike: either order may bring them
-_SETUP = GroupTable(
-    kind=("method",), name=("setup*", "teardown*", "setUp*", "tearDown*", "asyncSetUp", "asyncTearDown")
-)
-# the methods of a class after what sets it apart, as the preset `ordnung` orders them
-_METHODS = ("classmethod", "abstract-method", "property", "method", "dunder-method", "staticmethod", "*")
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
-class PresetTables:
-    """The orders a preset brings, of a module and of a class, with the groups they name."""
+class PresetConfig:
+    """Default module and class settings for one preset."""
 
-    module: ModuleTable
-    class_: ClassTable
+    module: OrderConfig
+    class_: ClassConfig
 
 
-# the orders of a module and of a class each preset brings, with the groups they name
-PRESETS: Mapping[Preset, PresetTables] = {
-    Preset.ORDNUNG: PresetTables(
-        module=ModuleTable(group_order=_MODULE_ORDER),
-        class_=ClassTable(
-            group_order=(
-                "docstring",
-                "dunder-variable",
-                "constant",
-                "class-variable",
-                "field",
-                "nested-class",
-                # one by one, in the order Python calls them
-                "name:__init_subclass__",
-                "name:__new__",
-                "name:__init__",
-                "name:__post_init__",
-                "name:__call__",
-                "name:__await__",
-                "classmethod",
-                "abstract-method",
-                "property",
-                "method",
-                "dunder-method",
-                "staticmethod",
-                "*",
-                "private",
-                "mangled",
+PRESETS: Mapping[Preset, PresetConfig] = {
+    Preset.ORDNUNG: PresetConfig(
+        module=OrderConfig(order=_MODULE_ORDER),
+        class_=ClassConfig(
+            order=DATA_ORDER,
+            builtin=(
+                BuiltinOrder.ENUM,
+                BuiltinOrder.UNITTEST,
+                BuiltinOrder.PYDANTIC,
+                BuiltinOrder.DJANGO,
+                BuiltinOrder.DRF,
+                BuiltinOrder.ATTRS,
+                BuiltinOrder.DATACLASS,
+                BuiltinOrder.MSGSPEC,
+                BuiltinOrder.SQLMODEL,
             ),
         ),
     ),
-    Preset.PEP8: PresetTables(
-        module=ModuleTable(group_order=(*_HEAD, "*")),
-        class_=ClassTable(groups={"init": _INIT}, group_order=("docstring", "field", "init", "*")),
+    Preset.MINIMAL: PresetConfig(
+        module=OrderConfig(order=(*_HEAD, "*")),
+        class_=ClassConfig(order=("docstring", "attribute", "initialization", "*")),
     ),
-    Preset.CCE: PresetTables(
-        module=ModuleTable(group_order=_MODULE_ORDER),
-        class_=ClassTable(
+    Preset.CCE: PresetConfig(
+        module=OrderConfig(order=_MODULE_ORDER),
+        class_=ClassConfig(
             groups={
-                "meta": GroupTable(kind=("nested-class",), name=("Meta",)),
-                "outer-fields": GroupTable(
+                "meta": GroupConfig(kind=("nested-class",), name=("Meta",)),
+                "relation-field": GroupConfig(
                     value=("*ForeignKey", "*ManyToManyField", "*OneToOneField", "*GenericRelation"),
                 ),
             },
-            group_order=(
+            order=(
                 "docstring",
                 "meta",
                 "nested-class",
                 "constant",
                 "class-variable",
+                "attribute",
                 "field",
-                "outer-fields",
+                "relation-field",
                 "name:__new__",
                 "name:__init__",
                 "name:__post_init__",
@@ -128,126 +106,6 @@ PRESETS: Mapping[Preset, PresetTables] = {
                 "dunder-method",
                 "*",
             ),
-        ),
-    ),
-}
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class BuiltinOrderTables:
-    """A built-in order of classes, and the groups it names."""
-
-    groups: dict[str, GroupTable]
-    order: ClassOrderTable
-
-
-# each built-in order of classes, and the groups it brings
-BUILTIN_ORDERS: Mapping[BuiltinOrder, BuiltinOrderTables] = {
-    BuiltinOrder.DJANGO: BuiltinOrderTables(
-        groups={"managers": GroupTable(value=("django.db.models.Manager", "*Manager"))},
-        order=ClassOrderTable(
-            match=MatchTable(base=("django.db.models.Model",)),
-            group_order=(
-                "docstring",
-                "field",
-                "managers",
-                "nested-class",
-                "dunder-method",
-                "name:save",
-                "name:get_absolute_url",
-                "*",
-            ),
-            plain_assignments=PlainAssignments.FIELD,
-        ),
-    ),
-    BuiltinOrder.PYTEST: BuiltinOrderTables(
-        groups={"setup": _SETUP},
-        order=ClassOrderTable(
-            match=MatchTable(name=("Test*",)),
-            group_order=("docstring", "fixture", "setup", "test", "*"),
-        ),
-    ),
-    BuiltinOrder.ENUM: BuiltinOrderTables(
-        groups={},
-        order=ClassOrderTable(
-            match=MatchTable(kind=("enum",)),
-            group_order=("docstring", "sunder-variable", "field", "*"),
-        ),
-    ),
-    BuiltinOrder.PYDANTIC: BuiltinOrderTables(
-        groups={
-            "validators": GroupTable(
-                decorator=(
-                    "pydantic.field_validator",
-                    "pydantic.model_validator",
-                    "pydantic.field_serializer",
-                    "pydantic.model_serializer",
-                    "pydantic.validator",
-                    "pydantic.root_validator",
-                ),
-            ),
-        },
-        order=ClassOrderTable(
-            match=MatchTable(base=("pydantic.BaseModel", "pydantic.main.BaseModel", "pydantic_settings.BaseSettings")),
-            group_order=(
-                "docstring",
-                "name:model_config",
-                "constant",
-                "class-variable",
-                "field",
-                "validators",
-                *_METHODS,
-            ),
-        ),
-    ),
-    BuiltinOrder.SQLALCHEMY: BuiltinOrderTables(
-        groups={
-            "hybrids": GroupTable(
-                decorator=("sqlalchemy.ext.hybrid.hybrid_property", "sqlalchemy.ext.hybrid.hybrid_method"),
-            ),
-        },
-        order=ClassOrderTable(
-            # a model takes the `Base` of its project, from another module, which is told by its name alone
-            match=MatchTable(
-                base=(
-                    "sqlalchemy.orm.DeclarativeBase",
-                    "sqlalchemy.orm.DeclarativeBaseNoMeta",
-                    "Base",
-                    "*.Base",
-                )
-            ),
-            group_order=(
-                "docstring",
-                "dunder-variable",
-                "constant",
-                "field",
-                "nested-class",
-                "hybrids",
-                *_METHODS,
-            ),
-            # `id = Column(Integer)`: a column all the same
-            plain_assignments=PlainAssignments.FIELD,
-        ),
-    ),
-    BuiltinOrder.UNITTEST: BuiltinOrderTables(
-        groups={
-            "class-setup": GroupTable(
-                kind=("method",),
-                name=("setUpClass", "tearDownClass", "setUpTestData", "addClassCleanup"),
-            ),
-            "setup": _SETUP,
-        },
-        order=ClassOrderTable(
-            match=MatchTable(
-                base=(
-                    "unittest.TestCase",
-                    "unittest.IsolatedAsyncioTestCase",
-                    "django.test.TestCase",
-                    "django.test.SimpleTestCase",
-                    "django.test.TransactionTestCase",
-                ),
-            ),
-            group_order=("docstring", "class-variable", "field", "class-setup", "setup", "test", "*"),
         ),
     ),
 }

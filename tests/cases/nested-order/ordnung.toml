@@ -1,9 +1,9 @@
 [class]
-group-order = [
+order = [
     "docstring",
-    "field",
-    { group = "dunder-method", group-order = ["lifecycle", "representation", "*"] },
-    { group = "method", group-order = ["classmethod", "property", "checks", "name:b_method", "*"], sort = "name" },
+    "attribute",
+    { group = "dunder-method", order = ["initialization", "representation", "*"] },
+    { group = "method", order = ["classmethod", "property", "checks", "name:b_method", "*"], sort = "name" },
     "*",
 ]
 

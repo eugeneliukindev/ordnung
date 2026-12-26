@@ -1,14 +1,18 @@
 from __future__ import annotations
 
-from ordnung._internal.config.builder import FileSettings
-from ordnung._internal.config.schema import SettingsTable
-from ordnung._internal.domain.body import Body, Dependency, Part
-from ordnung._internal.domain.conditions import Anything
-from ordnung._internal.domain.member import Member, Statement
-from ordnung._internal.domain.planner import Planner
+from typing import TYPE_CHECKING
 
-FUNCTION = Part(holds=Member(statement=Statement.FUNCTION, name="run"), line=1, column=0)
-CONSTANT = Part(holds=Member(statement=Statement.ASSIGNMENT, name="LIMIT"), line=4, column=0)
+from ordnung._internal.config.compiler import compile_settings
+from ordnung._internal.config.resolver import resolve
+from ordnung._internal.config.schema import Config
+from ordnung._internal.ir.body import Body, Dependency, Part
+from ordnung._internal.ir.member import Member, Statement
+
+if TYPE_CHECKING:
+    from ordnung._internal.domain.planner import Planner
+
+FUNCTION = Part(content=Member(statement=Statement.FUNCTION, name="run"), line=1, column=0)
+CONSTANT = Part(content=Member(statement=Statement.ASSIGNMENT, name="LIMIT"), line=4, column=0)
 
 
 def test_plan_puts_constant_before_function() -> None:
@@ -28,10 +32,4 @@ def test_plan_keeps_import_dependency_above_its_dependent() -> None:
 
 
 def _planner() -> Planner:
-    settings = FileSettings(SettingsTable()).build()
-    return Planner(
-        module_order=settings.module_order,
-        class_orders=settings.class_orders,
-        registers=~Anything(),
-        registering_bases=~Anything(),
-    )
+    return compile_settings(resolve(Config())).planner

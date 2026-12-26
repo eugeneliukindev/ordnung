@@ -6,7 +6,9 @@ import ast
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from ordnung._internal.domain.member import Member, Statement
+from ordnung._internal.ir.body import Owner
+from ordnung._internal.ir.member import Member, Statement
+from ordnung._internal.source.annotations import Declarations, read_annotation
 from ordnung._internal.source.scopes import dotted_name
 
 if TYPE_CHECKING:
@@ -23,6 +25,23 @@ class MemberReader:
     # of a node read on a line, in the scope of the body
     qualified_names: Callable[[ast.expr, int], Sequence[str]]
     member_names: frozenset[str]
+    declarations: Declarations
+    postponed: bool = False
+
+    def owner_of(self, node: ast.ClassDef, name: str) -> Owner:
+        """Keep class-only options with the body they affect."""
+        member = self.member_of((node,))
+        flags = tuple(
+            (decorator, option.arg, option.value.value)
+            for decorator, expression in zip(member.decorators, node.decorator_list, strict=True)
+            if isinstance(expression, ast.Call)
+            for option in expression.keywords
+            if option.arg and isinstance(option.value, ast.Constant) and isinstance(option.value.value, bool)
+        )
+
+        return Owner(
+            name=name, line=node.lineno, member=member, ignored_names=_ignored_names(node), decorator_flags=flags
+        )
 
     def member_of(self, statements: Statements) -> Member:
         """The member the statements of a part start with, which names it."""
@@ -32,16 +51,18 @@ class MemberReader:
                 return Member(
                     statement=statement,
                     name=function.name,
-                    decorators=self._full_names(function.decorator_list),
+                    decorators=tuple(map(self._full_name, function.decorator_list)),
                     is_async=isinstance(function, ast.AsyncFunctionDef),
                 )
             case [ast.ClassDef() as class_]:
                 metaclasses = [keyword.value for keyword in class_.keywords if keyword.arg == "metaclass"]
+                bases = self._full_names(class_.bases)
                 return Member(
                     statement=statement,
                     name=class_.name,
-                    decorators=self._full_names(class_.decorator_list),
-                    bases=self._full_names(class_.bases),
+                    decorators=tuple(map(self._full_name, class_.decorator_list)),
+                    bases=bases,
+                    ancestors=frozenset[str]().union(*(self.declarations.bases.get(base, ()) for base in bases)),
                     metaclass="".join(self._full_names(metaclasses)),
                 )
             case [ast.Assign(targets=targets, value=value)]:
@@ -49,7 +70,10 @@ class MemberReader:
                 return self._assignment(statement, bound[0] if bound else "", value)
             case [ast.AnnAssign(target=target, annotation=annotation, value=value)]:
                 name = target.id if isinstance(target, ast.Name) else ""
-                return replace(self._assignment(statement, name, value), annotation=self._annotation(annotation))
+                return replace(
+                    self._assignment(statement, name, value),
+                    annotation=read_annotation(annotation, self._resolve_annotation, postponed=self.postponed),
+                )
             case _:
                 return Member(statement=statement, name=_name_of(statements))
 
@@ -61,6 +85,7 @@ class MemberReader:
             statement=statement,
             name=name,
             value="" if value is None else self._full_name(value),
+            has_default=value is not None,
             refers_to_member=refers,
             calls=any(isinstance(node, ast.Call) for node in nodes),
             passes_module_name=any(
@@ -71,19 +96,15 @@ class MemberReader:
     def _full_names(self, nodes: Iterable[ast.expr]) -> frozenset[str]:
         return frozenset(self._full_name(node) for node in nodes)
 
-    def _annotation(self, annotation: ast.expr) -> str:
-        """The full name of an annotation; a quoted one, as `"ClassVar[int]"`, goes by the expression it holds."""
-        if not (isinstance(annotation, ast.Constant) and isinstance(annotation.value, str)):
-            return self._full_name(annotation)
-        try:
-            held = ast.parse(annotation.value.strip(), mode="eval").body
-        except SyntaxError:
-            return ""
-        return self._full_name(held, line=annotation.lineno)
+    def _resolve_annotation(self, node: ast.expr, line: int) -> str:
+        names = self.qualified_names(node, line)
+        if len(names) == 1:
+            return self.declarations.aliases.get(names[0], names[0]).removeprefix("builtins.")
+        return dotted_name(node) or ""
 
-    def _full_name(self, node: ast.expr, *, line: int | None = None) -> str:
+    def _full_name(self, node: ast.expr) -> str:
         """The full name of what a node names, calls or subscripts; the name as written when no import tells it."""
-        resolved = sorted(self.qualified_names(node, line or node.lineno))
+        resolved = sorted(self.qualified_names(node, node.lineno))
         dotted = dotted_name(node) or ""
         return (resolved[0] if resolved else dotted).removeprefix("builtins.")
 
@@ -184,3 +205,30 @@ def _simple_statements(statement: ast.stmt) -> Iterator[ast.stmt]:
     for block in blocks:
         for inner in block:
             yield from _simple_statements(inner)
+
+
+def _ignored_names(owner: ast.ClassDef) -> frozenset[str]:
+    """Read literal _ignore_ declarations without evaluating the class body."""
+    for node in owner.body:
+        match node:
+            case ast.Assign(targets=[ast.Name(id="_ignore_")], value=value):
+                return _literal_names(value)
+            case ast.AnnAssign(target=ast.Name(id="_ignore_"), value=value):
+                return _literal_names(value)
+            case _:
+                pass
+    return frozenset()
+
+
+def _literal_names(value: ast.expr | None) -> frozenset[str]:
+    match value:
+        case ast.Constant(value=str(names)):
+            return frozenset(names.replace(",", " ").split())
+        case ast.List(elts=elements) | ast.Tuple(elts=elements) | ast.Set(elts=elements):
+            return frozenset(
+                element.value
+                for element in elements
+                if isinstance(element, ast.Constant) and isinstance(element.value, str)
+            )
+        case _:
+            return frozenset()

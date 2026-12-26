@@ -1,0 +1,11 @@
+--- limits.py
++++ limits.py
+@@ -1,5 +1,5 @@
++LIMIT = 10
++
++
+ def page_size():
+     return LIMIT
+-
+-
+-LIMIT = 10

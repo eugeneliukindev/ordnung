@@ -145,7 +145,7 @@ async def test_server_tells_mistake_of_config(client: LanguageClient, tmp_path: 
 
 def test_server_without_pygls_tells_to_install_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "pygls", None)
-    monkeypatch.delitem(sys.modules, "ordnung._internal.cli.server", raising=False)
+    monkeypatch.delitem(sys.modules, "ordnung._internal.lsp", raising=False)
 
     result = CliRunner().invoke(commands, ["server"])
 
@@ -153,7 +153,7 @@ def test_server_without_pygls_tells_to_install_it(monkeypatch: pytest.MonkeyPatc
 
 
 def test_server_that_cannot_import_itself_is_a_bug(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "ordnung._internal.cli.server", None)
+    monkeypatch.setitem(sys.modules, "ordnung._internal.lsp", None)
 
     result = CliRunner().invoke(commands, ["server"])
 

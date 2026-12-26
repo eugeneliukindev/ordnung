@@ -1,20 +1,45 @@
-"""The Python files ordnung reads: found under the paths given, those excluded left out."""
+"""Discover Python files and apply per-directory exclusion rules."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pathspec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
 _SUFFIXES = frozenset((".py", ".pyi"))
 
 
-class FileFinder:
-    """Finds the files under some paths, by patterns of `.gitignore` matched against paths from the working directory."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FileSelection:
+    """Input paths and exclusion options for a single command."""
+
+    paths: tuple[Path, ...]
+    exclude: tuple[str, ...] = ()
+    extend_exclude: tuple[str, ...] = ()
+    force_exclude: bool = False
+
+    def find(self, filter_for: Callable[[Path], FileFilter]) -> list[Path]:
+        """Keep the first spelling of each path, even for overlapping input directories."""
+        found: dict[Path, Path] = {}
+        for path in self._candidates(filter_for):
+            found.setdefault(path.absolute(), path)
+        return list(found.values())
+
+    def _candidates(self, filter_for: Callable[[Path], FileFilter]) -> Iterator[Path]:
+        for path in self.paths or (Path(),):
+            if path.is_dir():
+                yield from _walk(path, filter_for)
+            elif not self.force_exclude or not filter_for(path.parent).excludes(path):
+                yield path
+
+
+class FileFilter:
+    """Match exclusions and gitignore rules relative to one configuration root."""
 
     __slots__ = ("_excluded", "_gitignore", "_gitignores", "_root")
 
@@ -28,27 +53,8 @@ class FileFinder:
         self._gitignore = gitignore
         self._gitignores: dict[Path, pathspec.GitIgnoreSpec | None] = {}
 
-    def find(self, paths: Iterable[Path], *, force_exclude: bool) -> Iterator[Path]:
-        """The Python files under the paths, in order; a file named outright is read unless `force_exclude`."""
-        for path in paths:
-            if path.is_dir():
-                yield from self._walk(path)
-            elif not (force_exclude and self._is_excluded(path, directory=False)):
-                yield path
-
-    def _walk(self, top: Path) -> Iterator[Path]:
-        for directory, subdirectories, names in top.walk():
-            subdirectories[:] = sorted(  # noqa: WPS362, WPS478 - `Path.walk` goes into what its list holds
-                name for name in subdirectories if not self._is_excluded(directory / name, directory=True)
-            )
-
-            yield from (
-                directory / name
-                for name in sorted(names)
-                if Path(name).suffix in _SUFFIXES and not self._is_excluded(directory / name, directory=False)
-            )
-
-    def _is_excluded(self, path: Path, *, directory: bool) -> bool:
+    def excludes(self, path: Path, *, directory: bool = False) -> bool:
+        """Check an input path against this configuration's exclusion rules."""
         relative = path_from_root(path, self._root)
         return _matches(self._excluded, relative, directory=directory) or (
             self._gitignore and self._is_ignored(path.absolute(), directory=directory)
@@ -90,3 +96,14 @@ def path_from_root(path: Path, root: Path) -> str:
 def _matches(spec: pathspec.GitIgnoreSpec, relative: str, *, directory: bool) -> bool:
     """Whether patterns match a path written from where they start; a directory matches with its slash."""
     return spec.match_file(f"{relative}/" if directory else relative)
+
+
+def _walk(top: Path, filter_for: Callable[[Path], FileFilter]) -> Iterator[Path]:
+    for directory, subdirectories, names in top.walk():
+        active = filter_for(directory)
+        subdirectories[:] = sorted(  # noqa: WPS362, WPS478 - Path.walk reads the mutated list
+            name for name in subdirectories if not active.excludes(directory / name, directory=True)
+        )
+        for name in sorted(names):
+            if Path(name).suffix in _SUFFIXES and not active.excludes(directory / name):
+                yield directory / name

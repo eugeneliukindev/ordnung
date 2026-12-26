@@ -1,0 +1,9 @@
+--- orders.py
++++ orders.py
+@@ -3,5 +3,5 @@
+
+ @dataclass
+ class Order:
++    number: int
+     currency = "USD"
+-    number: int

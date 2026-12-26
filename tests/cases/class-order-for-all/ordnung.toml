@@ -1,3 +1,6 @@
-[[class.overrides]]
+[class.orders.custom]
+order = ["method", "*"]
+
+[[class.rules]]
 match = {}
-group-order = ["method", "*"]
+use = "custom"

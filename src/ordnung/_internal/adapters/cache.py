@@ -1,4 +1,4 @@
-"""The files ordnung found in order on an earlier run, kept on disk: such a file, unchanged, is not read again."""
+"""Cache clean checks by content and configuration. Files are still read to verify their digest."""
 
 from __future__ import annotations
 
@@ -32,15 +32,14 @@ class FileState:
     @classmethod
     def from_source(cls, root: Path, path: Path, *, settings: bytes, source: bytes) -> Self:
         """The state of a file by its source and the settings it is read by, written out as bytes."""
-        return cls(root=root, path=path, digest=hashlib.sha256(b"\0".join((settings, source))).hexdigest())
+        # Invalidate old classifications even when the user supplies a complete custom order.
+        return cls(
+            root=root, path=path, digest=hashlib.sha256(b"\0".join((b"semantics-v4", settings, source))).hexdigest()
+        )
 
 
 class Cache:
-    """The files found in order, each by the digest it had then.
-
-    The entries of a root live in `.ordnung_cache/<version>/in-order.json` under it, beside a `.gitignore` that keeps
-    the directory out of git.
-    """
+    """Store clean file digests per project in `.ordnung_cache/<version>/in-order.json`."""
 
     __slots__ = ("_digests", "_remembered", "_version")
 
@@ -51,17 +50,17 @@ class Cache:
         self._digests: dict[Path, dict[str, str]] = {}
         self._remembered: set[Path] = set()
 
-    def knows_in_order(self, state: FileState) -> bool:
-        """Whether the file was in order when it was as it is now."""
+    def is_clean(self, state: FileState) -> bool:
+        """Check whether this version of the file passed with the same settings."""
         return self._read_digests(state.root).get(_key(state)) == state.digest
 
-    def remember_in_order(self, state: FileState) -> None:
-        """Note the file as in order as it is now; `save` writes it."""
+    def remember_clean(self, state: FileState) -> None:
+        """Record a clean result in memory until `save` persists it."""
         self._read_digests(state.root)[_key(state)] = state.digest
         self._remembered.add(state.root)
 
     def save(self) -> None:
-        """Write what was remembered under each root; a root that cannot be written is left as it was."""
+        """Persist new results without failing a command on cache write errors."""
         for root in self._remembered:
             # a cache is a shortcut: a run goes on without one
             with suppress(OSError):
@@ -103,11 +102,11 @@ class NoCache:
 
     __slots__ = ()
 
-    def knows_in_order(self, _state: FileState) -> bool:
+    def is_clean(self, _state: FileState) -> bool:
         """No file is known."""
         return False
 
-    def remember_in_order(self, _state: FileState) -> None:
+    def remember_clean(self, _state: FileState) -> None:
         """Nothing is remembered."""
 
     def save(self) -> None:

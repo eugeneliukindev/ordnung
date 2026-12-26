@@ -11,15 +11,15 @@ from operator import attrgetter, itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, assert_never
 
-from ordnung._internal.domain.body import Barrier
-from ordnung._internal.domain.planner import GroupedMember
-from ordnung._internal.violations import RULES, Violation, decode_source, describe, find_violations, line_at
+from ordnung._internal.diagnostics import RULES, Violation, decode_source, describe, find_violations, line_at
+from ordnung._internal.domain.order import GroupedMember
+from ordnung._internal.ir.body import Barrier
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ordnung._internal.domain.body import Owner
-    from ordnung._internal.domain.planner import Hold, Placement
+    from ordnung._internal.domain.plan import Hold, Placement
+    from ordnung._internal.ir.body import Owner
     from ordnung._internal.run import FileResult
 
 
@@ -87,7 +87,7 @@ def find_violations_in_files(files: Sequence[FileResult]) -> list[Violation]:
     violations = [
         violation
         for file_result in files
-        for violation in find_violations(display_path(file_result.path), file_result.source, file_result.reordered)
+        for violation in find_violations(display_path(file_result.path), file_result.original, file_result.reordered)
     ]
     return sorted(violations, key=attrgetter("path", "line", "column"))
 
@@ -99,8 +99,8 @@ def render_diff(files: Sequence[FileResult]) -> str:
         path = display_path(file_result.path)
         # by lines without their ends: a file of `\r\n` prints as the rest of the output
         lines = unified_diff(
-            decode_source(file_result.source).splitlines(),
-            decode_source(file_result.output).splitlines(),
+            decode_source(file_result.original).splitlines(),
+            decode_source(file_result.formatted).splitlines(),
             fromfile=path,
             tofile=path,
             lineterm="",

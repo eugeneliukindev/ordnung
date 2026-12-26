@@ -3,7 +3,6 @@ import re
 
 logger = logging.getLogger(__name__)
 
-
 PATTERN = re.compile(r"\d+")
 
 

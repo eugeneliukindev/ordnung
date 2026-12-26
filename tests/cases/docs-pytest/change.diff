@@ -1,0 +1,13 @@
+--- test_orders.py
++++ test_orders.py
+@@ -1,7 +1,7 @@
+ class TestOrder:
+-    def test_total(self):
+-        assert self.price * self.quantity == 12
+-
+     def setup_method(self):
+         self.price = 4
+         self.quantity = 3
++
++    def test_total(self):
++        assert self.price * self.quantity == 12

@@ -1,2 +1,2 @@
 target-version = "py314"
-module.group-order = ["function", "class"]
+module.order = ["function", "class"]

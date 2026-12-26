@@ -1,0 +1,17 @@
+--- report.py
++++ report.py
+@@ -1,10 +1,10 @@
++def report():
++    return render()
++
++
+ def render():
+     return "Sales"
+
+
+-def report():
+-    return render()
+-
+-
+ def archive():
+     return "History"
